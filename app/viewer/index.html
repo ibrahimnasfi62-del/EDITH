@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D View</title>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div id="stage">
+<canvas id="gl"></canvas>
+<header><strong id="name">3D View</strong><span id="info"></span></header>
+<section id="board">
+  <h1 id="topic"></h1>
+  <svg id="paper" viewBox="0 0 1600 800"><g id="ink"></g><circle id="pen" r="7"/></svg>
+  <p id="thinking"><i></i><i></i><i></i></p>
+  <div id="tools" hidden><button id="shot">Picture</button><button id="save">Save</button></div>
+  <div><p id="said" role="status"></p><p id="wondering" role="status" hidden><span id="wonder"></span><i></i><i></i><i></i></p></div>
+  <div id="tell" hidden>
+    <button id="earlier">Back</button><button id="play" class="main">Pause</button><button id="later">Next</button>
+    <div id="steps"></div>
+    <span id="ask">Hold Ctrl + Alt to ask about it</span>
+  </div>
+</section>
+<section id="screen">
+  <header><button id="home" aria-label="All projects" hidden><svg viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></svg></button><h1 id="heading"></h1><span id="when"></span>
+    <button id="undo" hidden>Undo</button><button id="putaway" hidden>Put away</button><button id="keepit" hidden>Save</button><button id="saidit" hidden>What was said</button><button id="copyit" hidden>Copy</button></header>
+  <div id="content"></div>
+  <div id="speech"><p id="line" role="status"></p><p id="thinks" role="status" hidden><span id="asked"></span><span class="loading"><i></i><i></i><i></i></span></p>
+    <div id="ctrl" hidden><button id="pause" class="main">Pause</button><button id="showall" hidden>Show all</button><span id="hint">Hold Ctrl + Alt to ask about it</span></div></div>
+</section>
+<button id="close" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+<div id="wait"><i></i><p id="waittext">Loading</p></div>
+<div id="cam" hidden>
+  <video id="video" playsinline muted></video>
+  <canvas id="dots" width="320" height="240"></canvas>
+  <select id="which" aria-label="Camera" hidden></select>
+  <p id="camtext">Starting the camera</p>
+</div>
+<aside id="parts" hidden>
+  <div><strong>Parts</strong><button id="all">Show all</button></div>
+  <ul id="list"></ul>
+</aside>
+<aside id="testpanel" aria-label="Stress test">
+  <div class="th"><div><small>Stress test</small><strong id="testname"></strong></div><button id="testdone">Done</button></div>
+  <div id="setup">
+    <button id="held" class="todo"><b>1</b><span><strong>Hold it</strong><small>Click faces that can't move</small></span><em id="heldn"></em></button>
+    <button id="pushed" class="todo"><b>2</b><span><strong>Push it</strong><small>Click where the force goes</small></span><em id="pushedn"></em></button>
+  </div>
+  <div id="result" hidden>
+    <span id="verdict" role="status"></span>
+    <p class="hero"><small id="breaklabel">Breaks at</small><span><b id="factor"></b> kg</span></p>
+    <div id="gauge"><i id="gaugefill"></i></div>
+    <small id="used"></small>
+    <div class="tiles">
+      <p><small>Safety</small><b id="safety"></b><small>times</small></p>
+      <p><small>Bends</small><b id="bends"></b><small>mm</small></p>
+      <p><small>Peak stress</small><b id="top"></b><small>MPa</small></p>
+    </div>
+  </div>
+  <div class="field">
+    <div class="line"><span>Weight on it</span><span class="amount"><input id="force" type="number" min="0.01" step="any" value="5" aria-label="Weight in kilograms">kg</span></div>
+    <input id="forces" type="range" min="-1" max="3" step="0.01" value="0.7" aria-label="Weight">
+    <small id="kilos"></small>
+  </div>
+  <div id="ways" role="group" aria-label="Direction of the force"><button data-way="in">Press</button><button data-way="out">Pull</button><button data-way="down">Down</button><button data-way="up">Up</button><button data-way="side">Side</button></div>
+  <div class="line"><span>Material</span><select id="stuff" aria-label="Material"></select></div>
+  <div id="printing">
+    <div class="line"><span>Infill</span><input id="fills" type="range" min="0" max="100" step="5" value="15" aria-label="Infill"><span class="pc"><input id="fillpc" type="number" min="0" max="100" step="5" value="15" aria-label="Infill percent">%</span></div>
+    <div class="line"><span>Walls</span><div id="walls" role="group" aria-label="Walls"><button data-walls="2">2</button><button data-walls="3">3</button><button data-walls="4">4</button><button data-walls="6">6</button></div></div>
+  </div>
+  <p id="testhint" role="status"></p>
+  <button id="test" class="main"><i></i><span>Test it</span></button>
+  <div id="after" hidden><button id="bend">Show bending</button><button id="change">Change setup</button></div>
+  <small id="small"></small>
+</aside>
+<aside id="movepanel" aria-label="Move parts">
+  <div class="th"><div><small>Move</small><strong id="movename"></strong></div><button id="movedone">Done</button></div>
+  <div id="player"><button id="playmove" class="main">Play</button><input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position"></div>
+  <button id="inside">See inside</button>
+  <small id="guessed" hidden>Set up from the part names. Check it looks right.</small>
+  <div id="moves"></div>
+  <button id="addmove">+ Another move</button>
+  <div class="seg"><button data-kind="slide">Slide</button><button data-kind="turn">Turn</button></div>
+  <small id="axisword"></small>
+  <div class="seg"><button data-axis></button><button data-axis></button><button data-axis></button></div>
+  <div class="line"><span>How far</span><b id="farn"></b></div>
+  <input id="far" type="range" min="1" max="90" step="1" aria-label="How far">
+  <div class="pair"><button id="otherway">Other way</button><button id="opposite">Opposite ways</button></div>
+  <button id="pin">Pick what it turns on</button>
+  <p id="movehint"></p>
+</aside>
+<div id="toolmenu" hidden>
+  <button data-tool="guide"><b>Build guide</b><small>Put it together step by step</small></button>
+  <button data-tool="list"><b>Shopping list</b><small>Screws, motors and what to print</small></button>
+  <button data-tool="grip"><b>Grip check</b><small>Can the servo lift it?</small></button>
+</div>
+<aside id="toolpanel" aria-label="Tool">
+  <div class="th"><div><small id="tooltitle"></small><strong id="toolname"></strong></div><button id="tooldone">Done</button></div>
+  <div id="toolbody"></div>
+</aside>
+<div id="legend" hidden><span id="legendtop"></span><i></i><span>0</span><small>MPa</small><small id="overkey" hidden><i></i>too much</small></div>
+<div id="weak" hidden><i></i><span>Weakest spot</span></div>
+<div id="above">
+  <p id="say" role="status" hidden></p>
+  <div id="pick" hidden><span id="picked"></span><button id="hide">Hide</button><button id="only">Isolate</button><button id="back">Show all</button></div>
+  <label id="apart" hidden>Together<input id="amount" type="range" min="0" max="100" aria-label="How far apart">Apart</label>
+</div>
+<nav>
+  <button id="hand" class="main">Turn with my hand</button>
+  <span></span>
+  <button data-view="iso">Corner</button>
+  <button data-view="front">Front</button>
+  <button data-view="side">Side</button>
+  <button data-view="top">Top</button>
+  <span></span>
+  <button id="tip">Stand up</button>
+  <button id="edges" class="on">Edges</button>
+  <button id="spin">Spin</button>
+  <span></span>
+  <button id="movebtn">Move</button>
+  <button id="stressbtn">Stress</button>
+  <button id="toolsbtn">Tools</button>
+  <button id="explode">Explode</button>
+  <button id="partsbtn">Parts</button>
+</nav>
+</div>
+<script src="build.js"></script>
+<script src="hands.js"></script>
+<script src="voice.js"></script>
+<script src="board.js"></script>
+<script src="print.js"></script>
+<script src="screens.js"></script>
+<script src="viewer.js"></script>
+<script src="parts.js"></script>
+<script src="stress.js"></script>
+<script src="move.js"></script>
+<script src="tools.js"></script>
+</body>
+</html>

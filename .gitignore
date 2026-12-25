@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+data/
+tiles/
+libs/
+models/
+python/
+*.zip
+*_key.txt
