@@ -1,4 +1,4 @@
-"""Point and ask: while you hold the agent keys and move the mouse, a blue comet trail follows the cursor (copied from the original's
+"""Point and ask: while you hold the agent keys and move the mouse, a white line follows the cursor (copied from the original's
 drawing overlay: hue 214, soft 20 px glow at 14 % plus an 8 px core at 55 %, round caps, quadratic smoothing, a 360 ms fade).
 Drawing happens while you hold Ctrl+Alt and press the scroll wheel in and move (the trigger asked for here; the original arms by
 movement alone). When you let go of the wheel, the area you drew around is cropped from a screenshot taken the moment drawing began (padded 140 px, at least 60 px),
@@ -19,12 +19,12 @@ ARM_DELIBERATE = 32               # DRAWING_ARM_DELIBERATE_TRAVEL_PX
 ARM_DEBOUNCE = 0.7                # DRAWING_ARM_DEBOUNCE_MS
 REGION_PAD = 140                  # GESTURE_REGION_PAD_PX
 MIN_CROP = 60                     # GESTURE_MIN_CROP_PX
-HUE_RGB = (51, 139, 255)          # hsl(214, 100%, 60%)
+LINE_RGB, EDGE_RGB = (255, 255, 255), (20, 22, 28)          # a white line with a dark edge shows on any window
 WS_EX_TRANSPARENT = 0x00000020
 
 
-def _blue(a):
-    return gfx.argb(HUE_RGB[0], HUE_RGB[1], HUE_RGB[2], max(0.0, min(1.0, a)))
+def _ink(rgb, a):
+    return gfx.argb(rgb[0], rgb[1], rgb[2], max(0.0, min(1.0, a)))
 
 
 class DrawWindow:
@@ -140,7 +140,7 @@ class DrawWindow:
             self._paint_fade(now)
 
     def _start(self, now):
-        """Ctrl+Alt held and the wheel went down: grab the clean screen first, then start the blue line at the cursor."""
+        """Ctrl+Alt held and the wheel went down: grab the clean screen first, then start the line at the cursor."""
         try:
             from PIL import ImageGrab
             self.frame = ImageGrab.grab()
@@ -183,18 +183,6 @@ class DrawWindow:
         gfx.gp.GdipAddPathLine(p, cx, cy, pts[-1][0], pts[-1][1])
         return p
 
-    def _stroke_gradient(self, cv, path, tail, head, a_tail, a_head, width):
-        pts = (gfx.PointF * 2)(gfx.PointF(*tail), gfx.PointF(*head))
-        b = ctypes.c_void_p()
-        gfx.gp.GdipCreateLineBrush(ctypes.byref(pts[0]), ctypes.byref(pts[1]), _blue(a_tail), _blue(a_head), 0, ctypes.byref(b))
-        pen = ctypes.c_void_p()
-        gfx.gp.GdipCreatePen2(b, ctypes.c_float(width), 2, ctypes.byref(pen))
-        gfx.gp.GdipSetPenLineCap197819(pen, 2, 2, 2)
-        gfx.gp.GdipSetPenLineJoin(pen, 2)
-        gfx.gp.GdipDrawPath(cv.g, pen, path)
-        gfx.gp.GdipDeletePen(pen)
-        gfx.gp.GdipDeleteBrush(b)
-
     def _draw_trail(self, now, fade=1.0):
         cv = self._cv
         cv.clear()
@@ -203,7 +191,8 @@ class DrawWindow:
         if len(pts) == 1:                                  # the very first point of a hold: a small clean dot (r 7 at 55 %), as in the original
             k = max(0.0, 1 - (now - pts[0][2]) / TRAIL_LIFE) * fade
             r = 7 * self.scale
-            cv.fill_ellipse(pts[0][0] - r, pts[0][1] - r, 2 * r, 2 * r, _blue(0.55 * k))
+            cv.fill_ellipse(pts[0][0] - r, pts[0][1] - r, 2 * r, 2 * r, _ink(EDGE_RGB, 0.55 * k))
+            cv.fill_ellipse(pts[0][0] - r * 0.6, pts[0][1] - r * 0.6, 1.2 * r, 1.2 * r, _ink(LINE_RGB, 0.95 * k))
             pad = int(14 * self.scale)
             return (max(0, int(pts[0][0]) - pad), max(0, int(pts[0][1]) - pad), min(self.sw, int(pts[0][0]) + pad), min(self.sh, int(pts[0][1]) + pad))
         if len(pts) < 2:
@@ -225,11 +214,11 @@ class DrawWindow:
         ext = 14.0 * sc
         gt = (tail[0] - ux * ext, tail[1] - uy * ext)
         gh = (head[0] + ux * ext, head[1] + uy * ext)
-        for width, peak in ((20 * sc, 0.14), (8 * sc, 0.55)):
+        for width, peak, rgb in ((9 * sc, 0.55, EDGE_RGB), (5 * sc, 0.95, LINE_RGB)):
             pts2 = (gfx.PointF * 2)(gfx.PointF(*gt), gfx.PointF(*gh))
             br = ctypes.c_void_p()
-            gfx.gp.GdipCreateLineBrush(ctypes.byref(pts2[0]), ctypes.byref(pts2[1]), _blue(0), _blue(0), 0, ctypes.byref(br))
-            col = lambda i: _blue(peak * max(0.0, 1 - (now - pts[i][2]) / TRAIL_LIFE) * fade)
+            gfx.gp.GdipCreateLineBrush(ctypes.byref(pts2[0]), ctypes.byref(pts2[1]), _ink(rgb, 0), _ink(rgb, 0), 0, ctypes.byref(br))
+            col = lambda i: _ink(rgb, peak * max(0.0, 1 - (now - pts[i][2]) / TRAIL_LIFE) * fade)
             colors = [col(0)] + [col(i) for i in idx] + [col(n - 1)]
             poss = [0.0] + [(ext + i / float(n - 1) * L) / (L + 2 * ext) for i in idx] + [1.0]
             cols = (ctypes.c_uint32 * len(colors))(*colors)
@@ -327,9 +316,9 @@ class DrawWindow:
         img = self.frame.convert("RGBA").crop((l, t, r, b))
         pts = [((x - l), (y - t)) for x, y, _ in self.stroke]
         glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        ImageDraw.Draw(glow).line(pts, fill=HUE_RGB + (int(255 * 0.14 * 2.2),), width=int(20 * sc), joint="curve")
+        ImageDraw.Draw(glow).line(pts, fill=EDGE_RGB + (int(255 * 0.55),), width=int(9 * sc), joint="curve")
         core = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        ImageDraw.Draw(core).line(pts, fill=HUE_RGB + (int(255 * 0.55),), width=int(8 * sc), joint="curve")
+        ImageDraw.Draw(core).line(pts, fill=LINE_RGB + (int(255 * 0.95),), width=int(5 * sc), joint="curve")
         img = Image.alpha_composite(Image.alpha_composite(img, glow.filter(ImageFilter.GaussianBlur(3 * sc))), core)
         scale_down = 1280.0 / max(img.size)
         if scale_down < 1:                                # keep the picture small enough for a small vision model

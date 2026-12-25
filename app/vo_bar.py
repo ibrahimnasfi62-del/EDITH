@@ -59,39 +59,6 @@ def _tri(x):
     return 1 - abs(2 * x - 1)
 
 
-_ORB = {"img": None, "tried": False}
-
-
-def _orb_sheet():
-    """The original's own cloud picture + lens overlay, pre-rendered into orb/orb_sheet.png (5x5 cells of 72px)."""
-    if not _ORB["tried"]:
-        _ORB["tried"] = True
-        import os
-        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb", "orb_sheet.png")
-        img = ctypes.c_void_p()
-        f = gfx.gp.GdipLoadImageFromFile
-        f.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
-        f.restype = ctypes.c_int
-        if os.path.exists(p) and f(p, ctypes.byref(img)) == 0:
-            _ORB["img"] = img
-    return _ORB["img"]
-
-
-def _orb_lens():
-    """The glass-lens highlight (orb/lens-DeZDrMMq.png, white on transparent) drawn once over the orb."""
-    if not _ORB.get("lens_tried"):
-        _ORB["lens_tried"] = True
-        import os
-        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb", "lens-DeZDrMMq.png")
-        img = ctypes.c_void_p()
-        f = gfx.gp.GdipLoadImageFromFile
-        f.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_void_p)]
-        f.restype = ctypes.c_int
-        if os.path.exists(p) and f(p, ctypes.byref(img)) == 0:
-            _ORB["lens"] = img
-    return _ORB.get("lens")
-
-
 def _bounce(p):
     if p < 0.4:
         return 1 - (1 - p / 0.4) ** 3
@@ -206,66 +173,25 @@ def draw_left_indicator(cv, ocx, ocy, mode, view, t):
             cv.fill_ellipse(cx - 1.25 * sx, cy - 1.25 * sy, 2.5 * sx, 2.5 * sy, gfx.argb(g, g, g, 1.0))
 
 
-_ORB_CACHE = {}                                  # (screen scale, size) -> the planet already scaled down
-
-
-def _orb_picture(cv, sheet, c, r):
-    f = gfx.gp.GdipDrawImageRectRect
-    F = ctypes.c_float
-    f.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [F] * 8 + [ctypes.c_int] + [ctypes.c_void_p] * 3
-    f.restype = ctypes.c_int
-    f(cv.g, sheet, c - r, c - r, 2 * r, 2 * r, 0.0, 0.0, 72.0, 72.0, 2, None, None, None)     # first frame: the notch orb does not animate
-    lens = _orb_lens()
-    if lens:
-        f(cv.g, lens, c - r, c - r, 2 * r, 2 * r, 0.0, 0.0, 508.0, 508.0, 2, None, None, None)
+_ORB_CLOCK = {"t": None, "phase": 0.0}
+_ORB_FRAMES, _ORB_COLS, _ORB_CELL, _ORB_TURN = 240, 16, 72, 12.0      # frames in orb/orb_sky.png and seconds for one round of the drift
 
 
 def draw_orb(cv, cx, cy, size, t, spin, scale=1.0):
-    """The orb: the original's cloudsBlue picture in a circle (background-size 120%, position 90% 100% when still,
-    drifting along the cloudViewportMove path when active) with its lens overlay on top."""
-    sheet = _orb_sheet()
-    if sheet:
-        r = size / 2.0 * scale
-        key = (cv.scale, round(r, 1))
-        pic = _ORB_CACHE.get(key)
-        if pic is None:
-            if len(_ORB_CACHE) > 24:
-                for old in _ORB_CACHE.values():
-                    old.close()
-                _ORB_CACHE.clear()
-            n = int(2 * r * cv.scale) + 4
-            pic = _ORB_CACHE[key] = gfx.Canvas(n, n, cv.scale)
-            _orb_picture(pic, sheet, n / 2.0 / cv.scale, r)
-        half = pic.w / 2.0 / cv.scale
-        cv.draw_canvas(pic, cx - half, cy - half)
-        return
-    r = size / 2.0 * scale
-    x, y = cx - r, cy - r
-    d = r * 2
-    clip = cv.path_ellipse(x, y, d, d)
-    cv.clip_path(clip)
-    base = cv.path_ellipse(x, y, d, d)
-    cv.linear_fill_path(base, (cx, y), (cx, y + d), gfx.argb(96, 170, 248), gfx.argb(24, 98, 220))
-    cv.del_path(base)
-    phase = _tri(t / 2.0) if (spin and not w.reduce_motion()) else 0.65
-    # soft clouds that drift sideways (the original slides a cloud picture across the sphere)
-    clouds = [(-0.55, 0.45, 0.85, 0.55, 0.95), (0.35, 0.55, 0.9, 0.5, 0.85),
-              (-0.05, -0.15, 0.6, 0.38, 0.55), (0.75, -0.35, 0.7, 0.4, 0.7)]
-    for (ox, oy, rw, rh, a) in clouds:
-        px = cx + (ox + (0.5 - phase) * 1.1) * r
-        py = cy + oy * r
-        cv.radial_fill_ellipse(px, py, rw * r, rh * r,
-                               [(0.0, gfx.argb(255, 255, 255, 0.0)), (0.55, gfx.argb(255, 255, 255, a * 0.45)),
-                                (1.0, gfx.argb(255, 255, 255, a * 0.9))])
-    # glass highlights
-    cv.radial_fill_ellipse(cx - 0.18 * r, cy - 0.45 * r, 0.7 * r, 0.42 * r,
-                           [(0.0, gfx.argb(255, 255, 255, 0.0)), (0.5, gfx.argb(255, 255, 255, 0.15)),
-                            (1.0, gfx.argb(255, 255, 255, 0.5))])
-    cv.radial_fill_ellipse(cx + 0.1 * r, cy + 0.62 * r, 0.6 * r, 0.3 * r,
-                           [(0.0, gfx.argb(200, 230, 255, 0.0)), (1.0, gfx.argb(200, 230, 255, 0.2))])
-    cv.clip_reset()
-    cv.del_path(clip)
-    cv.stroke_ellipse(x + 0.25, y + 0.25, d - 0.5, d - 0.5, gfx.argb(255, 255, 255, 0.28), 0.6)
+    """EDITH's orb: evening clouds drifting behind a glass lens, faster while it works (built by orb/make_sky_orb.py)."""
+    import vo_cards
+    d = size * scale
+    last = _ORB_CLOCK["t"]
+    if last is None or t != last:                      # its own clock, so a change of speed never makes the clouds jump
+        step = 0.0 if last is None else max(0.0, min(0.1, t - last))
+        _ORB_CLOCK["phase"] += step * (2.5 if spin else 1.0)
+        _ORB_CLOCK["t"] = t
+    frame = 0 if w.reduce_motion() else int(_ORB_CLOCK["phase"] / _ORB_TURN * _ORB_FRAMES) % _ORB_FRAMES
+    img = vo_cards.sheet(os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb", "orb_sky.png"))
+    if img:
+        vo_cards.draw_cell(cv, img, frame, _ORB_COLS, _ORB_CELL, 1, _ORB_CELL - 2, cx - d / 2.0, cy - d / 2.0, d)
+    else:
+        cv.fill_ellipse(cx - d / 2.0, cy - d / 2.0, d, d, gfx.argb(150, 128, 196))
 
 
 def draw_glow(cv, cx, cy, size, rgb, alpha_mul, pulse):

@@ -23,7 +23,7 @@ import vo_user
 import vo_web
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
-STATIC_OK = {"app.css", "app.js", "favicon.ico"}
+STATIC_OK = {"app.css", "app.js", "favicon.ico", "sky.png"}
 
 
 def engine_info():

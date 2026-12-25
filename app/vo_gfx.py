@@ -11,6 +11,8 @@ PixelFormat32bppPARGB = 0x000E200B
 _token = ctypes.c_size_t(0)
 
 
+NOTCH_JOIN = 12          # the size of the small curve that runs into the screen edge
+
 class _StartupInput(ctypes.Structure):
     _fields_ = [("GdiplusVersion", wt.UINT), ("DebugEventCallback", c_void_p),
                 ("SuppressBackgroundThread", wt.BOOL), ("SuppressExternalCodecs", wt.BOOL)]
@@ -231,43 +233,32 @@ class Canvas:
         return p
 
     def path_notch(self, x0, y0, body_w, height, shoulder):
-        """The bar silhouette: flat top edge, concave flares at both top corners, straight
-        sides, rounded bottom corners (all of radius `shoulder`)."""
-        r = shoulder
-        vw = body_w + 2 * r
+        """The bar's shape: part of the screen's top edge, like a phone's notch. A small curve on each side runs into the edge,
+        straight sides, rounded bottom corners. `shoulder` is the space kept free on each side; the body starts that far in."""
+        left, right = x0 + shoulder, x0 + shoulder + body_w
+        f = min(NOTCH_JOIN, shoulder, height / 2.0)
+        r = min(shoulder, 24, height - f, body_w / 2.0)
         p = self.new_path()
         gp.GdipStartPathFigure(p)
-        gp.GdipAddPathLine(p, x0, y0, x0 + vw, y0)
-        # right flare: centre (x0+vw, y0+r), from the top going to the left (counter-clockwise)
-        gp.GdipAddPathArc(p, x0 + vw - r, y0 + 0 - 0, 2 * r, 2 * r, 270, -90)
-        gp.GdipAddPathLine(p, x0 + vw - r, y0 + r, x0 + vw - r, y0 + height - r)
-        # bottom right corner: centre (x0+vw-2r, y0+height-r)
-        gp.GdipAddPathArc(p, x0 + vw - 3 * r, y0 + height - 2 * r, 2 * r, 2 * r, 0, 90)
-        gp.GdipAddPathLine(p, x0 + vw - 2 * r, y0 + height, x0 + 2 * r, y0 + height)
-        # bottom left corner: centre (x0+2r, y0+height-r)
-        gp.GdipAddPathArc(p, x0 + r, y0 + height - 2 * r, 2 * r, 2 * r, 90, 90)
-        gp.GdipAddPathLine(p, x0 + r, y0 + height - r, x0 + r, y0 + r)
-        # left flare: centre (x0, y0+r), from (x0+r,y0+r) up to (x0,y0)
-        gp.GdipAddPathArc(p, x0 - r, y0, 2 * r, 2 * r, 0, -90)
+        gp.GdipAddPathLine(p, left - f, y0, right + f, y0)
+        gp.GdipAddPathArc(p, right, y0, 2 * f, 2 * f, 270, -90)
+        gp.GdipAddPathArc(p, right - 2 * r, y0 + height - 2 * r, 2 * r, 2 * r, 0, 90)
+        gp.GdipAddPathArc(p, left, y0 + height - 2 * r, 2 * r, 2 * r, 90, 90)
+        gp.GdipAddPathArc(p, left - 2 * f, y0, 2 * f, 2 * f, 0, -90)
         gp.GdipClosePathFigure(p)
         return p
 
     def path_side_notch(self, y_body, body_h, depth, shoulder):
-        """The same silhouette as the top bar turned to sit on the LEFT screen edge: a flat edge along x = 0, concave flares where it
-        meets the screen edge above and below the panel, straight top and bottom, rounded right corners (all of radius `shoulder`)."""
-        r = shoulder
-        y0 = y_body - r                 # the flares reach r above and r below the body
-        vw = body_h + 2 * r
+        """The same shape on the LEFT screen edge."""
+        f = min(NOTCH_JOIN, shoulder, depth / 2.0)
+        r = min(shoulder, 24, depth - f, body_h / 2.0)
         p = self.new_path()
         gp.GdipStartPathFigure(p)
-        gp.GdipAddPathLine(p, 0, y0, 0, y0 + vw)
-        gp.GdipAddPathArc(p, 0, y0 + vw - r, 2 * r, 2 * r, 180, 90)              # bottom flare
-        gp.GdipAddPathLine(p, r, y0 + vw - r, depth - r, y0 + vw - r)
-        gp.GdipAddPathArc(p, depth - 2 * r, y0 + vw - 3 * r, 2 * r, 2 * r, 90, -90)   # bottom right corner
-        gp.GdipAddPathLine(p, depth, y0 + vw - 2 * r, depth, y0 + 2 * r)
-        gp.GdipAddPathArc(p, depth - 2 * r, y0 + r, 2 * r, 2 * r, 0, -90)        # top right corner
-        gp.GdipAddPathLine(p, depth - r, y0 + r, r, y0 + r)
-        gp.GdipAddPathArc(p, 0, y0 - r, 2 * r, 2 * r, 90, 90)                    # top flare
+        gp.GdipAddPathLine(p, 0, y_body + body_h + f, 0, y_body - f)
+        gp.GdipAddPathArc(p, 0, y_body - 2 * f, 2 * f, 2 * f, 180, -90)
+        gp.GdipAddPathArc(p, depth - 2 * r, y_body, 2 * r, 2 * r, 270, 90)
+        gp.GdipAddPathArc(p, depth - 2 * r, y_body + body_h - 2 * r, 2 * r, 2 * r, 0, 90)
+        gp.GdipAddPathArc(p, 0, y_body + body_h, 2 * f, 2 * f, 270, -90)
         gp.GdipClosePathFigure(p)
         return p
 
@@ -300,6 +291,7 @@ class Canvas:
         gp.GdipCreatePen1(color, width, 0, ctypes.byref(pen))
         if round_cap:
             gp.GdipSetPenLineCap197819(pen, 2, 2, 2)          # round line ends and dash ends
+        gp.GdipSetPenLineJoin(pen, 2)                          # round corners: a sharp join throws long spikes where the curve meets the edge
         gp.GdipDrawPath(self.g, pen, path)
         gp.GdipDeletePen(pen)
 

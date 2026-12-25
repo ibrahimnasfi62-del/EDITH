@@ -1800,7 +1800,7 @@ def _vision(system, question, img, tokens=900, temp=0.3):
 def _picture_search(question, model, img, described):
     """'What's the price of this?' with a drawn area: name the thing, then search the web for it."""
     import vo_web
-    name = _vision("Name the product or object the blue line marks: brand, model and type, in under 12 words. Nothing else.",
+    name = _vision("Name the product or object the white line marks: brand, model and type, in under 12 words. Nothing else.",
                    "What is it?", img, 200, 0.1).strip(" .\n")
     if not name:
         return {"kind": "answer", "title": "Answer", "text": described, "reply": described}
@@ -1822,7 +1822,7 @@ def _chat_context(n=6):
 
 
 def ask_about_picture(question, path, remember=True):
-    """Point and ask: the area you drew around (a picture with a blue line on it) plus what you said.
+    """Point and ask: the area you drew around (a picture with a white line on it) plus what you said.
     The picture is kept with today's chat (remember=True), so later questions like "and what about that one" can look at it again."""
     q0 = (question or "").strip()
     if remember and q0 and not _same_topic(q0):
@@ -1865,7 +1865,7 @@ def _ask_about_picture(question, path):
         if re.search(r"\b(?:price|cost|how much|how many|buy|where (?:can|do) i (?:get|buy)|reviews?|google|search|look (?:it |this |that )?up|find (?:it|this|out)|specs?|rated|rating|datasheet|lift|move|carry|pull|push|hold|support|drive|handle|withstand|max(?:imum)?)\b", question, re.I) \
                 and not vo_web.local_only() and vo_web.engine() != "basic":
             return _picture_search(question, model, img, "I couldn't tell what that is.")      # one vision call instead of two
-        system = ("You are EDITH. The picture is part of the user's screen; the blue line marks what they are pointing at. "
+        system = ("You are EDITH. The picture is part of the user's screen; the white line marks what they are pointing at. "
                   "Answer their question about it in one to three short sentences. No preamble.")
         ctx = _chat_context()
         if ctx:

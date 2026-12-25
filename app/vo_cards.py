@@ -117,7 +117,7 @@ APP_ICONS = {"gmail": 0, "calendar": 1, "maps": 2, "slack": 3, "jira": 4}
 
 
 def app_icon(cv, name, x, y, size):
-    """Small icons for mail, calendar, maps, chat and tasks (orb/app_icons.png)."""
+    """Small icons for mail, calendar, maps, chat and tasks (orb/app_icons.png, five 128 px cells)."""
     sh = _image(os.path.join(HERE, "orb", "app_icons.png"))
     if sh:
         draw_cell(cv, sh, APP_ICONS[name], 5, 128, 8, 112, x, y, size)

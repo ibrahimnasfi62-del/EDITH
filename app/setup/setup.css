@@ -9,9 +9,9 @@ html,body { height:100%; }
 [hidden] { display:none !important; }
 body { background:var(--paper); color:var(--ink); font:400 16px/1.5 var(--font); overflow:hidden auto; }
 .bar { position:relative; width:min(440px,calc(100% - 56px)); min-height:64px; margin:0 auto; padding:var(--s4) var(--s6); background:var(--bar); color:#fff; border-radius:0 0 26px 26px; }
-.bar::before,.bar::after { content:""; position:absolute; top:0; width:20px; height:20px; }
-.bar::before { right:100%; background:radial-gradient(circle at 0 100%,transparent 19.5px,var(--bar) 20px); }
-.bar::after { left:100%; background:radial-gradient(circle at 100% 100%,transparent 19.5px,var(--bar) 20px); }
+.bar::before,.bar::after { content:""; position:absolute; top:0; width:12px; height:12px; }
+.bar::before { right:100%; background:radial-gradient(circle at 0 100%,transparent 11.5px,var(--bar) 12px); }
+.bar::after { left:100%; background:radial-gradient(circle at 100% 100%,transparent 11.5px,var(--bar) 12px); }
 .bar p { font-size:15px; line-height:32px; text-align:center; }
 .track { height:3px; margin:var(--s2) 0 var(--s1); border-radius:2px; background:#3a3c40; overflow:hidden; }
 .track i { display:block; height:100%; width:100%; background:#fff; border-radius:2px; transform:scaleX(0); transform-origin:left; transition:transform .5s linear; }
