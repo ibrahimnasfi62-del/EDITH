@@ -1,4 +1,4 @@
-"""EDITH's setup window: your name, your language, your Claude. While you answer, it copies EDITH to your PC and gets its voice.
+"""EDITH's setup window: your name, your language, your AI (Claude, or a free one on this PC). While you answer, it copies EDITH to your PC and gets its voice.
 Only Python's own modules are used, because nothing else is installed yet.   pythonw welcome.py"""
 import ctypes
 import hashlib
@@ -22,6 +22,7 @@ HIDE, OWN_WINDOW = 0x08000000, 0x00000010
 PACKAGES = ["numpy==2.5.5", "faster-whisper==1.2.1", "ctranslate2==4.9.4", "onnxruntime==1.32.0", "kokoro-onnx==0.6.1", "av==19.1.0",
             "pillow==13.0.0", "pypdf==7.4.2", "tzdata==2026.6"]
 CLAUDE_HELP = "https://code.claude.com/docs/en/setup"
+OLLAMA_HELP = "https://ollama.com/download"
 EDGE = [os.path.join(os.environ.get(v, ""), "Microsoft", "Edge", "Application", "msedge.exe") for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
 
 
@@ -235,9 +236,81 @@ class Claude:
             self.doing = "signing"
 
 
-# ---------------------------------------------------------------- finish ---
-def save_choices(name, language):
+# ---------------------------------------------------------------- free mode ---
+def local_helper():
     sys.path.insert(0, HERE)
+    import vo_local
+    return vo_local
+
+
+class Free:
+    """The free AI: Ollama runs it on this PC. Nothing is installed or downloaded until you press the button."""
+    def __init__(self):
+        self.model = local_helper().pick()
+        self.have_ollama = self.ready = self.wanted = False
+        self.doing, self.percent, self.error, self.proc = "", 0, "", None
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def watch(self):
+        ai = local_helper()
+        while True:
+            try:
+                self.have_ollama = bool(ai.exe()) or ai.models(1) is not None
+                if self.proc is not None and self.proc.poll() is not None:
+                    self.proc, self.doing = None, ""
+                if self.have_ollama and self.doing != "downloading":
+                    if self.wanted:                                  # only start it for someone who picked the free AI
+                        ai.start()
+                    self.ready = ai.have(self.model)
+            except Exception as exc:
+                note("free mode: %r" % (exc,))
+            time.sleep(2 if self.doing else 5)
+
+    def install(self):
+        """Ollama's own winget package, in its own window. No winget: its download page."""
+        winget = shutil.which("winget")
+        if not winget:
+            os.startfile(OLLAMA_HELP)
+        elif not self.doing:
+            self.proc = subprocess.Popen([winget, "install", "--id", "Ollama.Ollama", "--exact", "--source", "winget"], creationflags=OWN_WINDOW)
+            self.doing = "installing"
+
+    def download(self):
+        if not self.doing and self.have_ollama:
+            self.doing, self.error, self.percent = "downloading", "", 0
+            threading.Thread(target=self._download, daemon=True).start()
+
+    def _download(self):
+        ai = local_helper()
+        try:
+            if shutil.disk_usage(os.path.expanduser("~")).free < 5e9:
+                raise Stop("The AI needs about 5 GB of free space. Free some up, then press Download.")
+            if not ai.start():
+                raise Stop("Ollama isn't running. Open it, then press Download.")
+            ai.pull(self.model, lambda part: setattr(self, "percent", int(part * 100)))
+            self.ready = True
+        except Stop as exc:
+            self.error = str(exc)
+        except Exception as exc:
+            note("free model: %r" % (exc,))
+            self.error = "The download stopped. Check your internet, then press Download to carry on."
+        finally:
+            self.doing = ""
+
+    def state(self):
+        return {"ollama": self.have_ollama, "ready": self.ready, "doing": self.doing, "percent": self.percent, "error": self.error,
+                "size": local_helper().SIZES.get(self.model, "")}
+
+
+# ---------------------------------------------------------------- finish ---
+def save_choices(name, language, brain="claude"):
+    sys.path.insert(0, HERE)
+    os.makedirs(os.path.join(TARGET, "data"), exist_ok=True)
+    with open(os.path.join(TARGET, "data", "brain.txt"), "w", encoding="utf-8") as f:
+        f.write("local" if brain == "free" else "auto")
+    if brain == "free":
+        with open(os.path.join(TARGET, "data", "local_model.txt"), "w", encoding="utf-8") as f:
+            f.write(FREE.model)
     import vo_store
     import vo_user
     vo_user.PATH = os.path.join(TARGET, "data", "user.json")
@@ -280,7 +353,7 @@ def finish(at_start):
 
 # ---------------------------------------------------------------- window ---
 KIDS, JOB, KEY, PAGES = [], Job(), secrets.token_urlsafe(24), {"/": ("setup.html", "text/html"), "/setup.css": ("setup.css", "text/css"), "/setup.js": ("setup.js", "text/javascript")}
-CLAUDE, WINDOW = None, [None]
+CLAUDE, FREE, WINDOW = None, None, [None]
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -309,7 +382,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self.mine():
             return self.reply(403, b"{}")
         if path == "/api/state":
-            return self.send({"job": JOB.now, "claude": CLAUDE.state, "doing": CLAUDE.doing})
+            return self.send({"job": JOB.now, "claude": CLAUDE.state, "doing": CLAUDE.doing, "free": FREE.state()})
         if path == "/api/languages":
             return self.send(languages())
         self.reply(404, b"{}")
@@ -329,10 +402,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 CLAUDE.install()
             elif self.path == "/api/claude/signin":
                 CLAUDE.sign_in()
+            elif self.path == "/api/free/want":
+                FREE.wanted = True
+            elif self.path == "/api/free/install":
+                FREE.install()
+            elif self.path == "/api/free/model":
+                FREE.download()
             elif self.path == "/api/finish":
-                if JOB.now["phase"] != "done":
+                brain = "free" if body.get("brain") == "free" else "claude"
+                if JOB.now["phase"] != "done" or (brain == "free" and not FREE.ready):
                     return self.reply(409, b"{}")
-                save_choices(str(body.get("name", "")), str(body.get("language", "en")))
+                save_choices(str(body.get("name", "")), str(body.get("language", "en")), brain)
                 finish(bool(body.get("startWithWindows")))
                 threading.Timer(.8, close_window).start()
             else:
@@ -349,11 +429,11 @@ def close_window():
 
 
 def main():
-    global CLAUDE
+    global CLAUDE, FREE
     ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\EDITHSetup")
     if ctypes.windll.kernel32.GetLastError() == 183:
         return 0
-    CLAUDE = Claude()
+    CLAUDE, FREE = Claude(), Free()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("EDITH_SETUP_PORT", "0")) if TEST else 0), Handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()

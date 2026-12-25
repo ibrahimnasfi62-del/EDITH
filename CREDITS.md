@@ -10,3 +10,6 @@
 
 ## Maps
 Map data (c) OpenStreetMap contributors (ODbL). Vector tiles by OpenFreeMap (openfreemap.org), schema (c) OpenMapTiles. Extra buildings: Overture Maps Foundation (ODbL). EDITH draws the map picture itself.
+
+## Free mode
+Setup can install Ollama (MIT, ollama.com) and download the Qwen3 model (Apache-2.0) if you choose the free AI. Neither is inside the download.

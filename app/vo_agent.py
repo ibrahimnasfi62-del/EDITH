@@ -16,10 +16,11 @@ import urllib.request
 
 import vo_gfx as gfx
 import vo_lang
+import vo_local
 import vo_cards as cards
 
 OLLAMA = "http://127.0.0.1:11434/api/chat"
-MODEL = "qwen3:4b"
+MODEL = vo_local.model()                  # free mode's model, chosen at setup
 UA = "VoiceNotch/1.0 (local desktop app)"
 
 SYSTEM = ("You are the EDITH agent on the user's laptop. If the question is about weather, a place or directions, "
@@ -1248,9 +1249,18 @@ SPEAK_CB = _PerRequest(None)       # set while a question is answered aloud: cal
 STREAMED = _PerRequest(False)      # True once any sentence was handed to the voice, so the finished card isn't read out a second time
 
 
+def _complete():
+    """Who turns wording into search words and folder names: Claude, or else the AI on this PC."""
+    if vo_claude.available():
+        return vo_claude.complete
+    return lambda system, user, max_tokens=300: _llm(user, system=system, tokens=max_tokens)
+
+
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")          # the free AI likes them; the voice can't say them
+
+
 def _llm(prompt, system="You are EDITH, a helpful voice assistant. Answer in one or two short sentences. No preamble.",
          tokens=900, history=None):
-    # thinking stays ON: with think=false this model writes its reasoning into the answer text instead
     if system.startswith("You are EDITH"):
         system = (system + " " + vo_user.profile_prompt()).strip()
         try:
@@ -1289,18 +1299,30 @@ def _llm(prompt, system="You are EDITH, a helpful voice assistant. Answer in one
                 return out
         except Exception as exc:
             _claude_note_failure(exc)                           # fall through to the local model
-    body = json.dumps({"model": MODEL, "stream": bool(cb), "keep_alive": "10m",
-                       "messages": [{"role": "system", "content": system}] + _history_messages(history) + [{"role": "user", "content": prompt}],
-                       "options": {"temperature": 0.3, "num_predict": tokens}}).encode("utf-8")
+    ask_ = {"model": MODEL, "stream": bool(cb), "keep_alive": "30m",
+            "messages": [{"role": "system", "content": system}] + _history_messages(history) + [{"role": "user", "content": prompt}],
+            "options": {"temperature": 0.3, "num_predict": tokens}}
+    if re.search(r"only (?:a )?JSON", system):
+        ask_["format"], ask_["think"] = "json", False       # held to JSON from the first word, so there is no room to think out loud
+    elif vo_local.thinks(MODEL):
+        ask_["options"]["num_predict"] = tokens + 1500      # its reasoning comes out of the same allowance: without room, no answer
+    else:
+        ask_["think"] = False
+    body = json.dumps(ask_).encode("utf-8")
     req = urllib.request.Request(OLLAMA, data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=240) as r:
+    try:
+        answer = urllib.request.urlopen(req, timeout=240)
+    except urllib.error.URLError:
+        if not vo_local.start():                             # installed but not running: start it and try once more
+            raise
+        answer = urllib.request.urlopen(req, timeout=240)
+    with answer as r:
         if not cb:
-            return _clean(json.loads(r.read().decode("utf-8")).get("message", {}).get("content") or "")
+            return _clean(_EMOJI.sub("", json.loads(r.read().decode("utf-8")).get("message", {}).get("content") or ""))
         full, pending = "", ""
-        leak = re.compile(r"\b(the user|i need to|i should|maybe|wait|hmm|function|tool)\b", re.I)
         for raw in r:                                            # the answer arrives in pieces: hand each finished sentence to the voice straight away
             try:
-                piece = json.loads(raw.decode("utf-8")).get("message", {}).get("content") or ""
+                piece = _EMOJI.sub("", json.loads(raw.decode("utf-8")).get("message", {}).get("content") or "")
             except ValueError:
                 continue
             full += piece
@@ -1311,11 +1333,11 @@ def _llm(prompt, system="You are EDITH, a helpful voice assistant. Answer in one
                 if not m or full.lstrip().startswith("<think>"):
                     break
                 sent, pending = pending[:m.start()].strip(), pending[m.end():]
-                if sent and not leak.search(sent):
+                if sent:
                     cb(re.sub(r"[*#`_]+", "", sent))
                     STREAMED[0] = True
         tail = re.sub(r"[*#`_]+", "", pending).strip()
-        if tail and not leak.search(tail) and not full.lstrip().startswith("<think>"):
+        if tail and not full.lstrip().startswith("<think>"):
             cb(tail)
             STREAMED[0] = True
         return _clean(full)
@@ -1686,11 +1708,11 @@ def _ask_inner(question):
                 return t_email_search(question)
         if vo_extra.drive_trigger(question) and vo_claude.available() and not vo_web.local_only():
             return vo_extra.drive_card(question, vo_claude.complete, vo_connect.connected("gdrive"))
-        if vo_extra.find_file_trigger(question) and vo_claude.available() and not vo_web.local_only():
-            return vo_extra.find_file_card(question, vo_claude.complete)
-        if vo_extra.organise_trigger(question) and vo_claude.available():
+        if vo_extra.find_file_trigger(question):
+            return vo_extra.find_file_card(question, _complete())
+        if vo_extra.organise_trigger(question):
             import vo_win
-            return vo_extra.organise_clipboard(vo_win.get_clipboard_files, vo_claude.complete)
+            return vo_extra.organise_clipboard(vo_win.get_clipboard_files, _complete())
         if vo_extra.file_trigger(question):
             import vo_win
             return vo_extra.summarize_clipboard(_llm, 300000 if vo_claude.available() else 8000, vo_win.get_clipboard_files, vo_win.get_clipboard_text,
@@ -1725,8 +1747,8 @@ def _ask_inner(question):
     try:
         text = _llm(question, history=CHAT["turns"][-6:]) or "I don't have an answer for that."
     except Exception as exc:
-        return {"kind": "error", "title": "Can't reach the local AI",
-                "text": "Start Ollama and make sure %s is installed. (%s)" % (MODEL, type(exc).__name__)}
+        return {"kind": "error", "title": "Can't reach the AI on this PC",
+                "text": "Open Ollama and make sure %s is downloaded. (%s)" % (MODEL, type(exc).__name__)}
     return {"kind": "answer", "title": "Answer", "text": text, "reply": text}
 
 

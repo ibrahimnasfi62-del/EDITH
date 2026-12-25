@@ -31,6 +31,12 @@ input::placeholder { color:#6c7078; }
 .list input { position:absolute; opacity:0; width:1px; height:1px; }
 .list label:has(:checked) { background:var(--accent); color:#fff; font-weight:600; } .list label:has(:checked) span { color:#fff; }
 .list label:has(:focus-visible) { outline:3px solid var(--ink); outline-offset:-3px; }
+.pick { display:grid; grid-template-columns:1fr 1fr; gap:var(--s3); margin-bottom:var(--s6); }
+.pick label { display:block; padding:var(--s3) var(--s4); border:2px solid var(--line); border-radius:var(--r); cursor:pointer; }
+.pick strong { display:block; font-weight:600; } .pick span { color:var(--soft); font-size:14px; line-height:1.4; display:block; }
+.pick input { position:absolute; opacity:0; width:1px; height:1px; }
+.pick label:has(:checked) { border-color:var(--accent); background:var(--wash); }
+.pick label:has(:focus-visible) { outline:3px solid var(--ink); outline-offset:2px; }
 .do { list-style:none; padding:0; border-top:1px solid var(--line); }
 .do li { display:grid; grid-template-columns:28px 1fr auto; gap:var(--s3); align-items:center; min-height:76px; border-bottom:1px solid var(--line); }
 .do strong { display:block; font-weight:600; } .do span { color:var(--soft); font-size:14px; }

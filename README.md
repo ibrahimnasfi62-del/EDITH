@@ -63,11 +63,21 @@ An early personal project, shared so you can try it. The names and places in the
 
 1. **[Download EDITH.zip](../../releases/latest/download/EDITH.zip)**. (The green "Code" button gives you the source only, which will not install.)
 2. Right-click the zip and choose **Extract All**.
-3. Double-click **Install EDITH**. A window asks your name and language and connects your Claude.
+3. Double-click **Install EDITH**. A window asks your name and language, then which AI to use: your Claude, or a free one that runs on your PC.
 4. Press **Start EDITH** and look at the top of your screen.
 
-**You need:** Windows 10 or 11, a microphone, and your own Claude plan (Pro, Max, Team or Enterprise) or API key.
-You must meet Anthropic's age rule (18 or older). EDITH is not signed, so Windows or your antivirus may warn about it or block it.
+**You need:** Windows 10 or 11 and a microphone. Then one of these:
+
+| | Claude | Free, on this PC |
+|---|---|---|
+| Cost | Your own Claude plan (Pro, Max, Team or Enterprise) or API key | Nothing, no account |
+| Answers | Best | Slower and simpler |
+| Your PC | Any | 8 GB of memory or more, about 5 GB more space |
+| Age | 18 or older (Anthropic's rule) | |
+
+The free mode uses [Ollama](https://ollama.com) and Qwen3. Timers, to-dos, weather, maps, stocks, questions, finding and sorting files work in it. The whiteboard, circle-and-ask, running tasks on your laptop and the big compare pages need Claude.
+
+EDITH is not signed, so Windows or your antivirus may warn about it or block it.
 To remove it: Windows Settings > Apps > EDITH.
 
 | Keys | What happens |
@@ -80,7 +90,7 @@ To remove it: Windows Settings > Apps > EDITH.
 ## Privacy
 
 - Speech is turned into text **on your PC**.
-- What you ask, and what you give it to read, goes to Anthropic when Claude answers.
+- With Claude, what you ask, and what you give it to read, goes to Anthropic. With the free AI, the answering happens on your PC.
 - Web searches and map, weather and stock look-ups go to those services.
 - Email is only sent when you press **Send**, and printing only starts when you press it in Bambu Studio.
 

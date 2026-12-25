@@ -640,17 +640,22 @@ class Controller:
         """A few seconds after start: is Ollama up, are the models there, is web search set up? Logged; a bar message if the AI is missing."""
         time.sleep(6.0)
         try:
-            import json as _j
-            import urllib.request as _u
-            have = [m.get("name", "") for m in _j.loads(_u.urlopen("http://127.0.0.1:11434/api/tags", timeout=4).read()).get("models", [])]
-            self.log("health: ollama up, models: %s" % ", ".join(have))
-            if not any(n.startswith(vo_agent.MODEL.split(":")[0]) for n in have):
-                self.events.put(("message", "AI model %s not installed" % vo_agent.MODEL))
-            elif not vo_agent._vision_model():
-                self.log("health: no vision model installed (point and ask will say so)")
-        except Exception:
-            self.log("health: ollama is not reachable")
-            self.events.put(("message", "Start Ollama for AI answers"))
+            import vo_claude
+            import vo_local
+            free = not vo_claude.available()                     # only free mode needs Ollama; Claude users may not have it at all
+            if free and not vo_local.start():
+                self.log("health: ollama is not reachable")
+                self.events.put(("message", "Open Ollama for AI answers"))
+            found = vo_local.models()
+            if found is not None:
+                self.log("health: ollama up, models: %s" % ", ".join(found))
+            if free and found is not None:
+                if not vo_local.have(vo_agent.MODEL):
+                    self.events.put(("message", "AI model %s not installed" % vo_agent.MODEL))
+                else:
+                    vo_local.warm(vo_agent.MODEL)                # so the first question isn't the slow one
+        except Exception as exc:
+            self.log("health: %r" % (exc,))
         try:
             import vo_web
             self.log("health: web search engine = %s%s" % (vo_web.engine(), ", local only is ON" if vo_web.local_only() else ""))

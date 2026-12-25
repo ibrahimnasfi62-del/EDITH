@@ -29,11 +29,18 @@
   </form>
 
   <section class="step" id="s-claude" hidden>
-    <h1 tabindex="-1">Connect your Claude</h1>
-    <p class="lead">EDITH thinks with Claude, on your own plan. It needs Pro, Max, Team or Enterprise.</p>
-    <ol class="do">
+    <h1 tabindex="-1">How should I think?</h1>
+    <div class="pick" role="radiogroup" aria-label="Which AI">
+      <label><input type="radio" name="brain" value="claude" checked><strong>Claude</strong><span>Best answers. Your own paid plan, 18 or older.</span></label>
+      <label><input type="radio" name="brain" value="free"><strong>Free, on this PC</strong><span>No account. Slower, simpler answers.</span></label>
+    </div>
+    <ol class="do" id="with-claude">
       <li id="c-get"><b></b><div><strong>Get Claude Code</strong><span>Made by Anthropic. It lets EDITH use your plan.</span></div><button class="second" type="button" id="get">Install</button></li>
       <li id="c-in"><b></b><div><strong>Sign in</strong><span>On Anthropic&rsquo;s own page. EDITH never sees your password.</span></div><button class="second" type="button" id="in">Sign in</button></li>
+    </ol>
+    <ol class="do" id="with-free" hidden>
+      <li id="f-get"><b></b><div><strong>Get Ollama</strong><span>A free program that runs the AI on your PC.</span></div><button class="second" type="button" id="oget">Install</button></li>
+      <li id="f-model"><b></b><div><strong>Download the AI</strong><span id="fsize">Once only.</span></div><button class="second" type="button" id="omodel">Download</button></li>
     </ol>
     <p class="soft" id="hint" aria-live="polite">&nbsp;</p>
     <div class="go"><button class="quiet" type="button" data-back="language">Back</button><button class="main" id="next" type="button">Continue</button></div>

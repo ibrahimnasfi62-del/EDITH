@@ -1,5 +1,5 @@
 "use strict";
-const $ = id => document.getElementById(id), KEY = location.hash.slice(1), pick = { name: "", language: "en" };
+const $ = id => document.getElementById(id), KEY = location.hash.slice(1), pick = { name: "", language: "en", brain: "claude" };
 history.replaceState(null, "", "/");
 const ask = (path, body) => fetch(path, { method: body ? "POST" : "GET", headers: { "X-Key": KEY }, body: body && JSON.stringify(body) })
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
@@ -54,6 +54,29 @@ $("get").onclick = () => { $("get").disabled = true; ask("/api/claude/install", 
 $("in").onclick = () => { $("in").disabled = true; ask("/api/claude/signin", {}).catch(lost); };
 $("next").onclick = () => go("ready");
 
+// ---- Claude or the free AI
+$("oget").onclick = () => { $("oget").disabled = true; ask("/api/free/install", {}).catch(lost); };
+$("omodel").onclick = () => { $("omodel").disabled = true; ask("/api/free/model", {}).catch(lost); };
+document.querySelectorAll("input[name=brain]").forEach(r => { r.onchange = () => {
+  pick.brain = r.value;
+  if (r.value === "free") ask("/api/free/want", {}).catch(lost);
+  $("with-claude").hidden = r.value !== "claude"; $("with-free").hidden = r.value !== "free";
+  if (last) show(last);
+}; });
+
+function free(f, done) {
+  $("f-get").classList.toggle("ok", f.ollama); $("f-model").classList.toggle("ok", f.ready);
+  $("oget").disabled = !!f.doing; $("omodel").disabled = !f.ollama || !!f.doing;
+  if (f.size) $("fsize").textContent = "About " + f.size + ", once only.";
+  const status = f.error ? f.error : f.doing === "installing" ? "Installing in its own window. Say yes if it asks."
+    : f.doing === "downloading" ? "Downloading the AI: " + f.percent + "%" : f.ready ? "Ready. The AI runs here; maps, weather and searches still go online." : "";
+  $("hint").textContent = status;
+  $("next").textContent = "Continue"; $("next").className = f.ready ? "main" : "quiet";
+  $("start").disabled = $("start").textContent === "Starting" ? true : !(done && f.ready);
+  $("later").textContent = f.ready ? (done ? "" : "You can start as soon as my voice is here.")
+    : f.doing === "downloading" ? "Downloading the AI: " + f.percent + "%" : "The free AI isn’t set up yet. Go back to finish it.";
+}
+
 // ---- finish
 $("start").onclick = () => {
   $("start").disabled = true; $("start").textContent = "Starting";
@@ -85,6 +108,7 @@ function show(s) {
   $("ready").textContent = done ? "You’re all set" : "Almost ready";
   if ($("start").textContent !== "Starting") $("start").disabled = !done;
   $("later").textContent = inn ? (done ? "" : "You can start as soon as my voice is here.") : "Claude isn’t connected yet. Open EDITH’s setup again, or run claude and sign in, when you want answers.";
+  if (pick.brain === "free") free(s.free, done);
 }
 function lost() { $("say").textContent = "Setup closed. Open Install EDITH again to carry on."; }
 (function tick() { ask("/api/state").then(show).catch(lost).finally(() => setTimeout(tick, 700)); })();
