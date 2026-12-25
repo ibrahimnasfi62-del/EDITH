@@ -1,39 +1,93 @@
-# EDITH
+<p align="center"><img src="media/banner.png" alt="EDITH, a voice assistant in a small black bar at the top of your screen" width="100%"></p>
 
-A voice assistant that lives in a small black bar at the top of your screen (Windows 10 or 11).
-Hold **Alt + Control**, speak, and the answer appears on the bar and is read to you.
+<p align="center">
+  <a href="../../releases/latest/download/EDITH.zip"><img src="media/download.png" alt="Download EDITH for Windows" width="300"></a>
+</p>
 
-![Travel, place and weather cards](cards.png)
+<p align="center">
+  <a href="#ask">Ask</a> &nbsp;·&nbsp; <a href="#every-day">Every day</a> &nbsp;·&nbsp; <a href="#your-files">Your files</a> &nbsp;·&nbsp;
+  <a href="#3d-and-making-things">3D and making</a> &nbsp;·&nbsp; <a href="#install">Install</a> &nbsp;·&nbsp; <a href="#privacy">Privacy</a>
+</p>
 
-*Sample places. This is an early personal project, shared so people can try it.*
+<p align="center"><img src="media/ask.webp" alt="Asking EDITH a question" width="640"></p>
 
-## Try it
+<p align="center">Hold two keys, speak, and the answer appears on the bar <b>and is read to you as it is written</b>.<br>
+An early personal project, shared so you can try it. The names and places in the pictures are made up.</p>
 
-1. Download **EDITH.zip** from the [latest release](../../releases/latest). (The green "Code" button gives you the source only, which will not install.)
+## Ask
+
+<table>
+<tr><td width="50%" valign="top"><img src="media/french.webp" alt="In your language"><br><b>In your language</b><br>Ask in French or another language and it answers in it.</td><td width="50%" valign="top"><img src="media/circle.webp" alt="Circle and ask"><br><b>Circle and ask</b><br>Draw around anything on your screen and ask what it is.</td></tr>
+<tr><td width="50%" valign="top"><img src="media/error.webp" alt="Explain this error"><br><b>Explain this error</b><br>Highlight an error and ask what is wrong.</td><td width="50%" valign="top"><img src="media/dictate.webp" alt="Dictate anywhere"><br><b>Dictate anywhere</b><br>Speak and clean text is typed into any window.</td></tr>
+</table>
+
+## Every day
+
+<p align="center"><img src="cards.png" alt="Travel times, a 3D map and the weather" width="100%"></p>
+
+<table>
+<tr><td width="50%" valign="top"><img src="media/email.webp" alt="Email"><br><b>Email</b><br>It writes the draft, you check it and press Send.</td><td width="50%" valign="top"><img src="media/calendar.webp" alt="Calendar"><br><b>Calendar</b><br>Ask what is on today, after you connect it.</td></tr>
+<tr><td width="50%" valign="top"><img src="media/timer.webp" alt="Timers and reminders"><br><b>Timers and reminders</b><br>They count down on the bar.</td><td width="50%" valign="top"><img src="media/todo.webp" alt="To-do list"><br><b>To-do list</b><br>Add and tick off things by voice.</td></tr>
+</table>
+
+## Your files
+
+<table>
+<tr><td width="50%" valign="top"><img src="media/find.webp" alt="Find a file"><br><b>Find a file</b><br>Describe it and it finds it.</td><td width="50%" valign="top"><img src="media/organise.webp" alt="Put it away"><br><b>Put it away</b><br>It suggests a name and folder, and moves it only if you say so.</td></tr>
+<tr><td width="50%" valign="top"><img src="media/pdf.webp" alt="Summarise"><br><b>Summarise</b><br>Drop a PDF or other file on the bar.</td><td width="50%" valign="top"><img src="media/notes.webp" alt="Class notes"><br><b>Class notes</b><br>Say "start recording" and get a summary after. Ask people before you record them.</td></tr>
+</table>
+
+## 3D and making things
+
+<p align="center"><img src="media/explode.webp" alt="A gearbox pulled apart in 3D" width="800"><br>
+<b>Open a STEP or STL file</b> and turn it, hide parts or pull it apart. With a webcam you can turn it with your hand.</p>
+
+<p align="center"><img src="media/stress.webp" alt="Stress test on a bracket" width="800"><br>
+<b>Put a weight on a part</b> and see where it would break first. An estimate, not an engineering sign-off.</p>
+
+<p align="center"><img src="media/whiteboard.webp" alt="EDITH drawing how an engine works" width="800"><br>
+<b>"Explain how an engine works"</b> and it draws it on a whiteboard while it talks.</p>
+
+<p align="center"><img src="media/hold.webp" alt="Working out print settings for a bracket" width="800"><br>
+<b>3D printing:</b> say what the part must hold and it picks walls, infill and which way up, then opens it in Bambu Studio.</p>
+
+<p align="center"><img src="media/morning.webp" alt="The morning screen" width="800"><br>
+<b>"Good morning":</b> weather, your day, your to-dos and the emails that need a reply, on one screen.</p>
+
+<table>
+<tr><td width="50%" valign="top"><img src="media/layers.webp" alt="Print preview"><br><b>Print preview</b><br>Time, grams and each layer before you print.</td><td width="50%" valign="top"><img src="media/guide.webp" alt="Build guide"><br><b>Build guide</b><br>Puts a model together step by step.</td></tr>
+<tr><td width="50%" valign="top"><img src="media/arduino.webp" alt="Arduino help"><br><b>Arduino help</b><br>Writes the sketch, lists the wiring and checks it compiles.</td><td width="50%" valign="top"><img src="media/resistor.webp" alt="Engineering answers"><br><b>Engineering answers</b><br>Resistor colours, tap drills, unit conversions and more.</td></tr>
+</table>
+
+## Install
+
+1. **[Download EDITH.zip](../../releases/latest/download/EDITH.zip)**. (The green "Code" button gives you the source only, which will not install.)
 2. Right-click the zip and choose **Extract All**.
 3. Double-click **Install EDITH**. A window asks your name and language and connects your Claude.
 4. Press **Start EDITH** and look at the top of your screen.
 
-You need your own Claude plan (Pro, Max, Team or Enterprise) or API key, and you must meet Anthropic's age rule (18 or older).
-EDITH is not signed, so Windows or your antivirus may warn about it or block it.
+**You need:** Windows 10 or 11, a microphone, and your own Claude plan (Pro, Max, Team or Enterprise) or API key.
+You must meet Anthropic's age rule (18 or older). EDITH is not signed, so Windows or your antivirus may warn about it or block it.
 To remove it: Windows Settings > Apps > EDITH.
 
-## What it does
-
-- Answers out loud, with the text appearing as it speaks
-- Cards for weather, 3D maps and travel times, stocks, timers, to-dos, email and calendar
-- Dictation into any window with **Control + Shift**
-- Reads files you drop on it, and shows STEP / STL models in 3D that you can turn with your hand
+| Keys | What happens |
+| --- | --- |
+| Hold **Alt + Control** and speak | Ask anything |
+| Tap **Alt + Control** | Type instead |
+| Hold **Control + Shift** | Dictate into the window you are in |
+| Hold **Alt + Control**, click the scroll wheel and draw | Circle something on screen and ask about it |
 
 ## Privacy
 
-Speech is turned into text on your PC. What you ask, and what you give it to read, goes to Anthropic when Claude answers.
-Web searches and map, weather and stock look-ups go to those services. Your settings and history stay on your PC.
+- Speech is turned into text **on your PC**.
+- What you ask, and what you give it to read, goes to Anthropic when Claude answers.
+- Web searches and map, weather and stock look-ups go to those services.
+- Email is only sent when you press **Send**, and printing only starts when you press it in Bambu Studio.
 
-## Feedback
+## Found something broken?
 
-Found something broken? Open an [issue](../../issues) and say what you asked and what happened. Please don't paste keys or passwords.
+Open an [issue](../../issues) and say what you asked and what happened. Please don't paste keys or passwords.
 
 ---
 
-A personal project. Not made or endorsed by Anthropic, Google, Bambu Lab, Arduino or VoiceOS. See [CREDITS](CREDITS.md).
+<sub>A personal project. Not made or endorsed by Anthropic, Google, Bambu Lab, Arduino or VoiceOS. See [CREDITS](CREDITS.md).</sub>
