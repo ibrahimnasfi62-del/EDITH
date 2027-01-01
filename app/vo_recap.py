@@ -85,6 +85,8 @@ def paint(cv, c, x, y, w, hits):
         if more and not -30 < yy - y < VIEW_H + 4:
             continue
         rtl = _rtl(ln)
+        if rtl and what != "summary":                       # the marks keep full stops and brackets on the correct side (summary lines get theirs below)
+            ln = "\u200f" + ln + "\u200f"
         if what == "title":
             cv.text(x + (16 + WIDE - cv.measure(ln, 20, SEMI)[0] if rtl else 16), yy, ln, 20, W(1.0), SEMI)
         elif what == "meta":

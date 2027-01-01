@@ -449,8 +449,8 @@ def _paint_inbox(cv, c, x, y, w, yy, hits):
             cw = cv.measure(lab, 11, "Segoe UI Semibold")[0] + 18
             cx = x + w - 16 - cw
             if tag == "reply":
-                cv.fill_round_rect(cx, ry + 29, cw, 20, 10, gfx.argb(255, 255, 255, 0.92))
-                cv.text(cx + 9, ry + 32, lab, 11, gfx.argb(0, 0, 0, 1.0), "Segoe UI Semibold")
+                cv.fill_round_rect(cx, ry + 29, cw, 20, 10, gfx.argb(77, 141, 255, 0.28))
+                cv.text(cx + 9, ry + 32, lab, 11, W(0.95), "Segoe UI Semibold")
                 hits.append((x + 4, ry + 2, w - 8, INBOX_ROW - 6, "ask:Reply to " + who))
             else:
                 cv.fill_round_rect(cx, ry + 29, cw, 20, 10, gfx.argb(255, 255, 255, 0.14))
@@ -894,7 +894,12 @@ def _answer_sources(cv, c, x, y, hits):
         label = "%d  %s" % (i + 1, title)
         while len(label) > 8 and cv.measure(label + "  \u00b7  " + dom, 12, SEG)[0] > 380:
             label = label[:-2].rstrip()
-        cv.text(x + 16, yy, label + "  \u00b7  " + dom, 12, W(0.55), SEG)
+        line = label + "  \u00b7  " + dom
+        if cv.measure(line, 12, SEG)[0] > 388:                       # the second half can be long too
+            while len(line) > 8 and cv.measure(line + "\u2026", 12, SEG)[0] > 388:
+                line = line[:-1]
+            line = line.rstrip(" \u00b7") + "\u2026"
+        cv.text(x + 16, yy, line, 12, W(0.55), SEG)
         hits.append((x + 12, yy - 2, 392, 20, url if url.startswith("openfile:") else "open:" + url))
 
 
@@ -903,7 +908,7 @@ def _buttons_height(c):
 
 
 def _answer_buttons(cv, c, x, y, hits):
-    """Pill buttons under an answer: the first is the main one (white), the others are quiet. Each carries an action."""
+    """Pill buttons under an answer: the first is the main one (a lighter grey), the others are quiet. Each carries an action."""
     bx = x + 16
     if c.get("note"):
         line = c["note"]
@@ -917,16 +922,21 @@ def _answer_buttons(cv, c, x, y, hits):
         tw = cv.measure(label, 13, SEMI)[0]
         bw = tw + 36
         if i == 0:
-            cv.fill_round_rect(bx, y + 8, bw, 32, 16, W(0.92))
-            cv.text(bx + 18, y + 16, label, 13, gfx.argb(10, 10, 14, 1.0), SEMI)
+            cv.fill_round_rect(bx, y + 8, bw, 32, 16, W(0.18))
+            cv.text(bx + 18, y + 16, label, 13, W(0.98), SEMI)
         else:
-            cv.fill_round_rect(bx, y + 8, bw, 32, 16, W(0.1))
-            cv.text(bx + 18, y + 16, label, 13, W(0.85), SEMI)
+            cv.fill_round_rect(bx, y + 8, bw, 32, 16, W(0.07))
+            cv.text(bx + 18, y + 16, label, 13, W(0.7), SEMI)
         hits.append((bx, y + 8, bw, 32, action))
         bx += bw + 8
 
 
-def _answer_pictures(cv, c, x, y):
+def _pictures_drop(c):
+    """How far the buttons move down so they sit under the pictures, not on them."""
+    return _pic_layout(len(c["images"]))[1] + 14 if c.get("images") and c.get("buttons") else 0
+
+
+def _answer_pictures(cv, c, x, y, hits=None):
     paths = c.get("images") or []
     if not paths:
         return
@@ -936,6 +946,8 @@ def _answer_pictures(cv, c, x, y):
     f.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [F] * 8 + [ctypes.c_int] + [ctypes.c_void_p] * 3
     gfx.gp.GdipSetInterpolationMode(cv.g, 5)
     f(cv.g, g.bitmap, x + 16, y, float(PIC_W), g.h / cv.scale, 0.0, 0.0, float(g.w), float(g.h), 2, None, None, None)
+    if hits is not None and c.get("open_image"):                      # click the picture to see it large
+        hits.append((x + 16, y, PIC_W, g.h / cv.scale, c["open_image"]))
 
 
 def paint_images(cv, c, x, y, w, hits):
@@ -1020,8 +1032,8 @@ def paint_text(cv, c, x, y, w, hits):
             _draw_answer_line(cv, x + 16, top + i * 22, ln, typing and i == len(lines) - 1)
         c["_smax"] = 0
         _answer_sources(cv, c, x, top + 22 * len(lines), hits)
-        _answer_buttons(cv, c, x, top + 22 * len(lines) + _sources_height(c), hits)
-        _answer_pictures(cv, c, x, top + 22 * len(lines) + 14 + _sources_height(c))
+        _answer_buttons(cv, c, x, top + 22 * len(lines) + _sources_height(c) + _pictures_drop(c), hits)
+        _answer_pictures(cv, c, x, top + 22 * len(lines) + 14 + _sources_height(c), hits)
         return h + (20 if err else 0)
     # longer than the card: scroll with the mouse wheel (the part off the edge is clipped, a thin bar shows where you are)
     view_h = MAX_TEXT_LINES * 22
@@ -1042,6 +1054,6 @@ def paint_text(cv, c, x, y, w, hits):
     thumb_y = top + 4 + (track_h - thumb_h) * (off / smax if smax else 0)
     cv.fill_round_rect(x + 420, thumb_y, 3, thumb_h, 1.5, W(0.35))
     _answer_sources(cv, c, x, top + view_h, hits)
-    _answer_buttons(cv, c, x, top + view_h + _sources_height(c), hits)
-    _answer_pictures(cv, c, x, top + view_h + 14 + _sources_height(c))
+    _answer_buttons(cv, c, x, top + view_h + _sources_height(c) + _pictures_drop(c), hits)
+    _answer_pictures(cv, c, x, top + view_h + 14 + _sources_height(c), hits)
     return h + (20 if err else 0)

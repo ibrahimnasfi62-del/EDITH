@@ -8,6 +8,9 @@
 - Hand tracking: Google MediaPipe Tasks Vision 0.10.14 and its hand landmarker model (Apache-2.0).
 - Setup downloads Whisper small (MIT) through faster-whisper, and Kokoro-82M (Apache-2.0) through kokoro-onnx.
 
+## Music and parts
+Songs play from YouTube; suggestions and cover pictures come from Deezer's public API. Part numbers from jlcsearch (a community copy of JLCPCB's list) and drawings from EasyEDA. Motor figures are WPILib's (BSD-3-Clause).
+
 ## Maps
 Map data (c) OpenStreetMap contributors (ODbL). Vector tiles by OpenFreeMap (openfreemap.org), schema (c) OpenMapTiles. Extra buildings: Overture Maps Foundation (ODbL). EDITH draws the map picture itself.
 

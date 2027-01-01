@@ -196,13 +196,19 @@ def _save(items):
         json.dump(items, f, indent=1, ensure_ascii=False)
 
 
-def add(text):
-    """Put one thing on the to-do list. Returns it, or None if there was nothing to add."""
+def add(text, due=""):
+    """Put one thing on the to-do list. Returns it, or None if there was nothing to add. A day at the end ("by Friday") is its due date."""
+    import vo_plan
     text = " ".join(str(text or "").split())[:200]
+    if not due:
+        due, text = vo_plan.when(text)
     if not text:
         return None
     items = load_todo()
-    item = {"id": "t%d" % int(time.time() * 1000), "text": text[:1].upper() + text[1:], "done": False}
+    item = {"id": "t%d" % max([int(time.time() * 1000)] + [int(i["id"][1:]) + 1 for i in items if str(i.get("id", ""))[1:].isdigit()]),
+            "text": text[:1].upper() + text[1:], "done": False}
+    if due:
+        item["due"] = due
     items.append(item)
     _save(items)
     return item
@@ -212,7 +218,8 @@ def _todo_card(said="", undo=None):
     items = [i for i in load_todo() if not i.get("done")]
     if not said:
         said = ("You have %d thing%s to do." % (len(items), "" if len(items) == 1 else "s")) if items else "Your to-do list is empty."
-    return {"kind": "todo", "title": "To-do", "items": [(i["id"], i["text"]) for i in items], "undo": undo,
+    import vo_plan
+    return {"kind": "todo", "title": "To-do", "items": [(i["id"], i["text"] + (" \u00b7 " + vo_plan.label(i["due"]) if i.get("due") else "")) for i in items], "undo": undo,
             "text": said, "reply": said, "live": True}
 
 
@@ -220,6 +227,16 @@ def tick(item_id, done=True):
     """Tick an item off (or bring it back). Nothing is deleted. Returns the refreshed card."""
     items = load_todo()
     hit = next((i for i in items if i["id"] == item_id), None)
+    if not hit and str(item_id).startswith("p"):                     # a step of a project, ticked from the morning screen or your phone
+        import vo_screens
+        with vo_screens._LOCK:
+            ps = vo_screens.load_projects()
+            for p in ps:
+                step = next((s for s in p["next"] if s["id"] == item_id), None)
+                if step:
+                    step["done"], p["t"] = done, time.time()
+                    vo_screens.save_projects(ps)
+                    return _todo_card(("Ticked off: %s." if done else "Back on the list: %s.") % step["text"], undo=item_id if done else None)
     if not hit:
         return _todo_card()
     hit["done"] = done

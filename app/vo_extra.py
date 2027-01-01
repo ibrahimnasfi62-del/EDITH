@@ -545,7 +545,7 @@ def open_found(path, show=False):
 
 
 # ================================================================== 3d. find things in Google Drive ==
-_DRIVE_WORD = re.compile(r"\b(?:google\s+drive|my\s+drive|in\s+drive|on\s+drive|from\s+drive|drive)\b", re.I)
+_DRIVE_WORD = re.compile(r"\b(?:google\s+drive|my\s+drive|in\s+drive|on\s+drive|from\s+drive|search\s+drive|check\s+drive)\b(?!\s*-?\s*(?:train|base|gear|shaft|motor|wheel|system|code|station|team|belt|pulley))", re.I)
 _DRIVE_VERB = re.compile(r"\b(?:find|search|look|looking|locate|where|pull up|show|get|open|do i have|did i)\b", re.I)
 
 
@@ -557,8 +557,8 @@ def drive_trigger(q):
 def drive_card(question, claude_complete, connected, search=None):
     """Words in -> Drive search -> a card with the best match, an Open button and a few more. Read only."""
     if not connected:
-        msg = "Google Drive isn't connected yet. Open Settings > Apps > Google Drive; it takes about five minutes and it's free."
-        return {"kind": "answer", "title": "Google Drive", "text": msg, "reply": msg, "live": True}
+        msg = "Google Drive isn't connected yet. It takes about five minutes and it's free."
+        return {"kind": "answer", "title": "Google Drive", "text": msg, "reply": msg, "live": True, "buttons": [("Connect Google Drive", "connect:gdrive")]}
     import vo_connect
     search = search or vo_connect.drive_search
     today = time.strftime("%Y-%m-%d")

@@ -103,7 +103,7 @@ Answer it on this same board, in 1 to 4 steps, in the same one-object-per-line f
 def topic(question):
     """What to explain on the board, or None when a normal answer is better."""
     q = " ".join((question or "").split())
-    if not q or len(q) > 300:
+    if not q or len(q) > 300 or re.search(r"\bdraw\s+(?:a\s+|any\s+)?(?:conclusions?|blank)\b", q, re.I):
         return None
     asked_board = bool(_BOARD.search(q))
     m = _ASK.match(_BOARD.sub(" ", q).strip(" ,.?!")) if asked_board else _ASK.match(q)

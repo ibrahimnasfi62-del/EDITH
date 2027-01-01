@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECTS = os.path.join(HERE, "data", "projects.json")
 BOARDS = os.path.join(HERE, "data", "boards")
 PICTURES = os.path.join(os.path.expanduser("~"), "Pictures", "EDITH Boards")
-APP = {"show": lambda screen: None, "view3d": lambda path: None}     # what a button on a screen may ask of EDITH (set by vo_app.py)
+APP = {"show": lambda screen: None, "view3d": lambda path: None, "ask": lambda q, kind: None}     # what a button on a screen may ask of EDITH (set by vo_app.py)
 _LOCK = threading.RLock()
 
 _LEAD = re.compile(r"^\W*(?:(?:hey|hi|hello|ok|okay|so|and|now|then|alright|well|um+|uh+|edith|please|just|also|quickly|(?:can|could|would|will) you|can i|could i|let'?s|let me|help me(?: to)?|go ahead and|"
@@ -136,7 +136,13 @@ class Morning(Screen):
         today = time.mktime(time.localtime()[:3] + (23, 59, 59, 0, 0, -1))
         rem = [{"what": _tidy(r.get("text") or r.get("what") or "Reminder"), "when": time.strftime("%H:%M", time.localtime(r["due"])), "said": vo_user.when_label(r["due"]).replace("today ", "")}
                for r in vo_user.pending_reminders() if r["due"] <= today and r.get("kind", "reminder") == "reminder"]
-        return {"rows": [{"id": i["id"], "what": i["text"], "done": False} for i in vo_bench.load_todo() if not i.get("done")], "reminders": rem}
+        import vo_plan
+        due = vo_plan.items()
+        steps = [{"id": r["id"], "what": " \u00b7 ".join((r["what"], r["project"], r["when"])), "done": False, "late": r["due"] <= time.strftime("%Y-%m-%d")}
+                 for r in due["late"] + due["today"] if r["id"] and r["pid"]]
+        rows = [{"id": i["id"], "what": i["text"] + (" \u00b7 " + vo_plan.label(i["due"]) if i.get("due") else ""), "done": False,
+                 "late": bool(i.get("due")) and i["due"] <= time.strftime("%Y-%m-%d")} for i in vo_bench.load_todo() if not i.get("done")]
+        return {"rows": sorted(steps + rows, key=lambda r: not r["late"]), "reminders": rem}
 
     @staticmethod
     def mail():
@@ -150,8 +156,8 @@ class Morning(Screen):
         return {"rows": [{k: r.get(k, "") for k in ("who", "sub", "when", "tag", "note")} for r in c.get("rows", [])], "unread": c.get("unread", 0), "reply": c["reply"]}
 
     def write(self, stream=None, history=()):
-        with ThreadPoolExecutor(4) as ex:
-            got = {n: ex.submit(self._part, n, getattr(self, n)) for n in ("weather", "calendar", "todo", "mail")}
+        with ThreadPoolExecutor(5) as ex:
+            got = {n: ex.submit(self._part, n, getattr(self, n)) for n in ("weather", "calendar", "todo", "mail") if n in self.data}
             w = got["weather"].result()
             self.step(self.hello + ". " + w.get("reply", ""), "weather")
             c = got["calendar"].result()
@@ -164,7 +170,11 @@ class Morning(Screen):
             if t.get("rows") or t.get("reminders"):
                 bits = []
                 if t["rows"]:
-                    bits.append("There %s %s on your to-do list, starting with: %s." % ("is" if len(t["rows"]) == 1 else "are", _count(len(t["rows"]), "thing"), t["rows"][0]["what"].rstrip(".")))
+                    bits.append("There %s %s on your to-do list, starting with: %s." % ("is" if len(t["rows"]) == 1 else "are", _count(len(t["rows"]), "thing"),
+                                                                                  t["rows"][0]["what"].replace(" \u00b7 ", ", ").rstrip(".")))
+                    late = sum(1 for r in t["rows"] if r.get("late"))
+                    if late:
+                        bits.append("%s due today or late." % ("One is" if late == 1 else "%d are" % late))
                 if t["reminders"]:
                     r = t["reminders"][0]
                     bits.append("And a reminder at %s: %s." % (r["said"], r["what"].rstrip(".")))
@@ -552,42 +562,137 @@ def _files_like(words, n=6):
 class Projects(Screen):
     kind = "projects"
 
-    def __init__(self, question, pid=None, said=""):
+    def __init__(self, question, pid=None, said="", dump="", picture=""):
         super().__init__(question, "Projects")
+        self.picture, self.classroom = picture, bool(picture)                   # a picture of your Classroom page, to be read
         self.pid, self.undo, self.found, self.said = pid, None, None, said
+        self.plan, self.dump, self.folders, self.ticked = None, dump, [], set()
         self.refresh()
 
     def write(self, stream=None, history=()):
+        import vo_plan
         if self.said:
             self.step(self.said)
+        if self.picture:
+            self._look()
+        elif self.dump:
+            self._sort(self.dump)
+        elif not self.pid:
+            self.folders = vo_plan.found_folders()           # a look through your folders takes a moment: the screen is already up
+            self.refresh()
         self.done()
+
+    def _sort(self, said):
+        """What you said -> projects and to-dos, shown for you to look at. Nothing is saved yet."""
+        import vo_plan
+        self.dump = said
+        self.refresh()
+        try:
+            self.plan = vo_plan.read(said)
+        except Exception as exc:
+            self.error = "plan: %s" % type(exc).__name__
+            self.plan = None
+        self.dump = ""
+        self.refresh()
+        if self.plan:
+            n, t = len(self.plan["projects"]), len(self.plan["todos"])
+            self.step("Here's how I'd sort it: %s. Say add them, or press Add these." %
+                      " and ".join(_count(c, w) for c, w in ((n, "project"), (t, "to-do")) if c))
+        else:
+            self.step("I couldn't sort that out. Tell me again, one project at a time.")
+
+    def _look(self):
+        """What is due on the page in the picture, shown for you to look at. The picture is deleted at once."""
+        import vo_bench
+        import vo_classroom
+        found, said = None, "That doesn't look like Classroom. Say open my classroom, then ask me again."
+        try:
+            found = vo_classroom.read(self.picture)
+        except Exception as exc:
+            self.error = "classroom: %s" % type(exc).__name__
+            said = "I couldn't read the page just now. Try again."
+        finally:
+            try:
+                os.remove(self.picture)
+            except OSError:
+                pass
+            self.picture = ""
+        if found is not None:
+            have = {i["text"].lower() for i in vo_bench.load_todo()}
+            new = [t for t in found["todos"] if t["text"].lower() not in have]
+            if new:
+                self.plan = {"projects": [], "todos": new}
+                said = "I found %s to hand in. Say add them, or press Add these." % _count(len(new), "thing")
+            elif found["todos"]:
+                said = "Nothing new there. You already have all of it."
+            else:
+                said = "I didn't see anything due there. Open the sections you want me to see, then ask again."
+        self.refresh()
+        self.step(said)
 
     def one(self, ps):
         return next((p for p in ps if p["id"] == self.pid), None)
 
     def refresh(self):
+        import vo_plan
         import vo_viewer
         ps = load_projects()
         p = self.one(ps)
-        if not p:
+        if self.picture or self.dump or self.plan:
+            self.title = "From Classroom" if self.classroom else "Sorting it out"
+            tag = lambda x: dict(x, when=vo_plan.label(x.get("due")))
+            plan = self.plan and {"projects": [dict(tag(p), steps=[tag(s) for s in p["steps"]]) for p in self.plan["projects"]], "todos": [tag(t) for t in self.plan["todos"]]}
+            data = {"view": "plan", "plan": plan, "note": "Reading your Classroom list." if self.picture else ""}
+        elif not p:
             self.pid, self.title = None, "Projects"
             row = lambda p: {"id": p["id"], "name": p["name"], "next": next((s["text"] for s in p["next"] if not s["done"]), ""), "left": sum(1 for s in p["next"] if not s["done"]),
-                             "done": sum(1 for s in p["next"] if s["done"]), "notes": len(p["notes"]), "files": len(p["files"])}
-            ps = sorted(ps, key=lambda p: -p.get("t", 0))
-            data = {"view": "all", "projects": [row(p) for p in ps if not p.get("away")], "away": [row(p) for p in ps if p.get("away")]}
+                             "done": sum(1 for s in p["next"] if s["done"]), "notes": len(p["notes"]), "files": len(p["files"]), "when": vo_plan.label(p.get("due"))}
+            soon = lambda p: (p.get("due") or "9999", -p.get("t", 0))                  # what is due first comes first
+            ps = sorted(ps, key=soon)
+            data = {"view": "all", "projects": [row(p) for p in ps if not p.get("away")], "away": [row(p) for p in ps if p.get("away")],
+                    "track": dict(vo_plan.items(done=self.ticked), anytime=vo_plan.anytime(self.ticked)), "quiet": vo_plan.quiet(), "folders": [{"n": i, "name": f["name"]} for i, f in enumerate(self.folders)]}
         else:
             self.title = p["name"]
             shape = lambda f, i: {"n": i, "name": os.path.basename(f), "where": os.path.basename(os.path.dirname(f)), "ext": os.path.splitext(f)[1][1:].upper()[:5],
                                   "d3": f.lower().endswith(vo_viewer.EXTS), "gone": not os.path.isfile(f)}
-            data = {"view": "one", "id": p["id"], "name": p["name"], "next": p["next"], "files": [shape(f, i) for i, f in enumerate(p["files"])],
+            data = {"view": "one", "id": p["id"], "name": p["name"], "next": [dict(s, when=vo_plan.label(s.get("due"))) for s in p["next"]], "files": [shape(f, i) for i, f in enumerate(p["files"])],
+                    "when": vo_plan.label(p.get("due")), "folder": os.path.basename(p.get("folder") or "") if os.path.isdir(p.get("folder") or "") else "",
                     "notes": [dict(n, when=time.strftime("%d %b", time.localtime(n["t"])).lstrip("0")) for n in reversed(p["notes"])],
                     "found": None if self.found is None else [shape(f, i) for i, f in enumerate(self.found)]}
         self.data = dict(data, undo=bool(self.undo))
         self.changed()
 
     def act(self, verb, d):
+        import vo_bench
         import vo_extra
+        import vo_plan
         text = _tidy(d.get("text"))
+        if verb == "plan" and str(d.get("text") or "").strip():            # typed into the box on the screen
+            self.pid, self.plan = None, None
+            return self._sort(" ".join(str(d["text"]).split())[:4000])
+        if verb == "planyes" and self.plan:
+            plan, self.plan = self.plan, None
+            said = vo_plan.apply(plan)
+            self.folders = vo_plan.found_folders()
+            self.refresh()
+            return self.step(said)
+        if verb == "planno":
+            self.plan, self.dump = None, ""
+            return self.refresh()
+        if verb == "done":                                                 # a tick on the "what's due" list: a step or a to-do
+            row = str(d.get("id") or "")
+            if row:
+                off = row in self.ticked
+                vo_bench.tick(row, not off)
+                self.ticked.discard(row) if off else self.ticked.add(row)
+            return self.refresh()
+        if verb == "adopt" and isinstance(d.get("n"), int) and 0 <= d["n"] < len(self.folders):
+            f = self.folders.pop(d["n"])
+            old = json.dumps(load_projects())
+            made = new_project(f["name"])
+            _change(made["id"], lambda p: p.update(folder=f["path"]))
+            self.undo = old
+            return self.refresh()
         with _LOCK:
             ps = load_projects()
             p = self.one(ps)
@@ -600,8 +705,12 @@ class Projects(Screen):
                 ps, self.undo = json.loads(self.undo), None
                 save_projects(ps)
             elif verb == "new" and text:
+                day, text = vo_plan.when(text)
                 old = find_project(text)
                 self.pid = old["id"] if old and _wordset(old["name"]) == _wordset(text) else new_project(text)["id"]
+                if day:
+                    _change(self.pid, lambda x: x.update(due=day))
+                    ps = load_projects()
             elif verb == "back":
                 for q in ps:
                     if q["id"] == d.get("id"):
@@ -609,6 +718,10 @@ class Projects(Screen):
                 save_projects(ps)
             elif p:
                 n = d.get("n")
+                if verb == "openfolder":
+                    if os.path.isdir(p.get("folder") or ""):
+                        os.startfile(p["folder"])
+                    return
                 if verb in ("openfile", "view3d", "showfile"):
                     f = p["files"][n] if isinstance(n, int) and 0 <= n < len(p["files"]) else None
                     if f and os.path.isfile(f):
@@ -621,7 +734,8 @@ class Projects(Screen):
                 if verb == "note" and text:
                     p["notes"].append({"id": _id(), "text": text, "t": time.time()})
                 elif verb == "step" and text:
-                    p["next"].append({"id": _id(), "text": text, "done": False})
+                    day, what = vo_plan.when(text)
+                    p["next"].append({"id": _id(), "text": what, "done": False, "due": day})
                 elif verb == "tick":
                     for s in p["next"]:
                         if s["id"] == d.get("id"):
@@ -674,12 +788,15 @@ def _project(q, here, copied):
         return Projects(q, said="You have %s." % _count(n, "project") if n else "You have no projects yet. Say: new project, and its name.")
     m = re.fullmatch(r"(?:(?:create|make|start|add|begin|open|set up|do) (?:me )?)?(?:a |an |another |my )?(?P<new>new )?project(?: board)?(?P<by>(?:[\s,]*(?:and )?(?:called|named?|call(?:ed)? it|name it|name is|titled)\b|,|:)*)[\s,]+(.+)", t, re.I)
     if m and (m["new"] or m["by"]) and re.match(r"(?:create|make|start|add|begin|set up|do|open an?|(?:a |another )?new|project (?:called|named))\b", t, re.I) and not re.match(r"(?:ideas?|plans?|proposals?|reports?|names?)\b", m.group(3), re.I):
-        name = m.group(3).strip()
+        import vo_plan
+        day, name = vo_plan.when(m.group(3).strip())
         old = find_project(name)
         if old and _wordset(old["name"]) == _wordset(name):
             return Projects(q, old["id"], "You already have that one. Here it is.")
         p = new_project(name)
-        return Projects(q, p["id"], "%s is ready. Tell me a note, a next step or a file to put in it." % p["name"])
+        if day:
+            _change(p["id"], lambda x: x.update(due=day))
+        return Projects(q, p["id"], "%s is ready%s. Tell me a note, a next step or a file to put in it." % (p["name"], ", due " + vo_plan.label(day) if day else ""))
 
     pid = here.pid if isinstance(here, Projects) else None
     kind = what = None
@@ -751,8 +868,10 @@ def _project(q, here, copied):
     if kind == "note":
         _change(pid, lambda p: p["notes"].append({"id": _id(), "text": text, "t": time.time()}))
         return Projects(q, pid, "Noted.")
-    _change(pid, lambda p: p["next"].append({"id": _id(), "text": text, "done": False}))
-    return Projects(q, pid, "Added to the next steps: %s." % text.rstrip("."))
+    import vo_plan
+    day, text = vo_plan.when(text)
+    _change(pid, lambda p: p["next"].append({"id": _id(), "text": text, "done": False, "due": day}))
+    return Projects(q, pid, "Added to the next steps: %s%s." % (text.rstrip("."), ", due " + vo_plan.label(day) if day else ""))
 
 
 def _next(p, start=None):
@@ -844,7 +963,10 @@ class Boards(Screen):
         self.said, self.undo = said, None
         self.refresh()
 
-    write = Projects.write
+    def write(self, stream=None, history=()):
+        if self.said:
+            self.step(self.said)
+        self.done()
 
     def refresh(self):
         self.pics, rows = [], []
@@ -902,8 +1024,14 @@ def ask(q, here, tell, copied=lambda: [], ai=True):
     t = _plain(q)
     if not t or len(t) > 400:
         return None
+    import vo_plan
     import vo_print
-    s = vo_print.ask(q, here, copied) or _saved(q, here, tell) or _project(q, here, copied)
+    s = vo_print.ask(q, here, copied) or vo_plan.ask(q, here, ai) or _saved(q, here, tell) or _project(q, here, copied)
+    if not s:
+        import vo_help
+        import vo_quiz
+        import vo_robot
+        s = vo_help.ask(t) or vo_robot.ask(t) or (vo_quiz.ask(t, copied) if ai else None)
     if not s and _MORNING.fullmatch(t):
         import vo_daily
         m = re.match(r"(?:start|open|run)\s+(.+)$", t, re.I)

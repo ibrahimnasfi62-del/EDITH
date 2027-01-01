@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="#ask">Ask</a> &nbsp;·&nbsp; <a href="#every-day">Every day</a> &nbsp;·&nbsp; <a href="#your-files">Your files</a> &nbsp;·&nbsp;
+  <a href="#new">New</a> &nbsp;·&nbsp; <a href="#ask">Ask</a> &nbsp;·&nbsp; <a href="#every-day">Every day</a> &nbsp;·&nbsp; <a href="#your-files">Your files</a> &nbsp;·&nbsp;
   <a href="#3d-and-making-things">3D and making</a> &nbsp;·&nbsp; <a href="#install">Install</a> &nbsp;·&nbsp; <a href="#privacy">Privacy</a>
 </p>
 
@@ -13,6 +13,24 @@
 
 <p align="center">Hold two keys, speak, and the answer appears on the bar <b>and is read to you as it is written</b>.<br>
 An early personal project, shared so you can try it. The names and places in the pictures are made up.</p>
+
+## New
+
+| Say | What happens |
+| --- | --- |
+| "Am I on track?" | Your projects, what is late and what is due next. Once a day it tells you what is due |
+| "Organize this", then everything on your mind | It sorts it into projects and to-dos, and you approve them |
+| "Play" and a song | Free from YouTube, on a record player on the bar, with your own song list |
+| "What is this component?" | With EasyEDA in front: what the selected part is, and its JLCPCB number |
+| "Design a PCB with an LED and a button" | A simple two-layer board with the files a board factory takes. Check it before ordering |
+| "Open the robot calculator" | Drive speed, arm torque and elevator lift |
+| "Quiz me on gear ratios" | Questions one at a time, with why after each |
+| "Look at my classroom" | Reads what is due off the Google Classroom page you have open |
+| "What did you tell me about servos last month?" | Looks through your old chats |
+| "Connect my Gmail" | Gmail and Drive can also be read through the connectors on your Claude account |
+| "What can you do?" | The list of features |
+
+Most of these need Claude.
 
 ## Ask
 
@@ -91,7 +109,8 @@ To remove it: Windows Settings > Apps > EDITH.
 
 - Speech is turned into text **on your PC**.
 - With Claude, what you ask, and what you give it to read, goes to Anthropic. With the free AI, the answering happens on your PC.
-- Web searches and map, weather and stock look-ups go to those services.
+- Web searches and map, weather and stock look-ups go to those services. Song suggestions send artist names to Deezer, and part look-ups go to jlcsearch and EasyEDA.
+- "Look at my classroom" and part questions send a picture of that window to Claude, only when you ask.
 - Email is only sent when you press **Send**, and printing only starts when you press it in Bambu Studio.
 
 ## Found something broken?

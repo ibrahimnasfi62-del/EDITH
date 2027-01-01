@@ -14,6 +14,7 @@ import time
 import vo_agent
 import vo_bar
 import vo_bench
+import vo_parts
 import vo_claude
 import vo_connect
 import vo_daily
@@ -21,6 +22,7 @@ import vo_web
 import vo_style
 import vo_lang
 import vo_user
+import vo_music
 import vo_notes
 import vo_wake
 import vo_voice
@@ -176,7 +178,7 @@ class Controller:
         self.drop_on = False                 # a file is being dragged over the top of the screen: show the drop pill
         self._lmb_prev, self._drag_cand, self._press = False, False, (0, 0)
         import vo_screens
-        vo_screens.APP.update(show=self._from_screen, view3d=self._view_3d)
+        vo_screens.APP.update(show=self._from_screen, view3d=self._view_3d, ask=self._ask_from_screen)
         vo_agent.NOTIFY[0] = lambda t: self._set("message", t, 7.0)
         self.speaker = vo_voice.Speaker()
         self._cue = self._follow = None                      # what waits for the voice to begin; the answer being written as it is said
@@ -230,6 +232,11 @@ class Controller:
         self.mode_since = time.monotonic()
         self.mode_until = (self.mode_since + seconds) if seconds else None
 
+    def _turn_down(self, now):
+        """Music is turned low while you talk and while EDITH does."""
+        quiet = getattr(self.speaker, "quiet_for", lambda now: None)(now)
+        vo_music.volume(0.12 if self.mode in ("listening", "transcribing") or quiet is not None and quiet < 0.4 else 1.0)
+
     # -- what the bar draws --
     def dock(self):
         """The running timer shown on the resting bar (None when there is none)."""
@@ -245,8 +252,9 @@ class Controller:
         rec = None
         if self.notes and (self.mode == "idle" or self.mode in ("listening", "transcribing") and self.listen_kind == "dictation"):
             rec = {"time": vo_notes.clock(self.notes.seconds()), "hears": time.monotonic() - self._level_t < 5.0}
-        self.dock_on = bool(dk or rec)
-        return {"dock": dk, "rec": rec, "recording": self.notes is not None, "mode": self.mode, "text": self.compose_text if self.mode == "compose" else self.text,
+        song = vo_music.now() if self.mode == "idle" else None
+        self.dock_on = bool(dk or rec or song)
+        return {"dock": dk, "rec": rec, "music": song, "recording": self.notes is not None, "mode": self.mode, "text": self.compose_text if self.mode == "compose" else self.text,
                 "keys": ["alt", "control"], "hover": self.hover_e, "drop": 1.0 if self.drop_on else 0.0,
                 "wave": list(self.wave)[-30:], "vol": self._vol_smooth, "since": self.mode_since, "card": self.card, "_hits": self.hits,
                 "status": vo_status.text() if self.mode == "thinking" else ""}
@@ -282,12 +290,64 @@ class Controller:
     _stop_soon, _patience = False, 150
     ACCIDENTAL_S = 0.2
 
+    # -- what is late or due today, brought up without being asked --
+    plan_card = None
+    _plan_looked = 0.0
+
+    def watch_plan(self):
+        """Looks now and then whether something of yours is late or due today. See vo_plan."""
+        def loop():
+            while True:
+                time.sleep(10)
+                try:
+                    self._look_at_plan()
+                except Exception as exc:
+                    self.log("due check failed: %r" % (exc,))
+        threading.Thread(target=loop, name="due", daemon=True).start()
+
+    def _look_at_plan(self):
+        """Once a day: what of yours is late or due today."""
+        if time.monotonic() - self._plan_looked < 1800 and self._plan_looked:
+            return
+        self._plan_looked = time.monotonic()
+        import vo_plan
+        self.plan_card = vo_plan.daily()
+
+    def _show_due(self):
+        """Only when you're at the PC and nothing else is going on: not in a game or a presentation, not while recording."""
+        card = self.plan_card
+        if not card or self.mode != "idle" or self.typing or self.tap_pending or self.notes or self._later:
+            return
+        import vo_viewer
+        if vo_viewer.is_open() or not w.can_interrupt():
+            return
+        import vo_plan
+        self.plan_card = None
+        vo_plan.told()
+        lines = [ln if ln.endswith((".", "!", "?")) else ln + "." for ln in card["text"].split("\n")]
+        hour = time.localtime().tm_hour
+        hello = "Good morning." if 5 <= hour < 12 else "Good afternoon." if 12 <= hour < 17 else "Good evening."
+        said = dict(card, text="\n".join([hello + " Here's what needs you today."] + lines))     # read out, the words appearing as said
+        said["reply"] = said["text"]
+
+        def show(typed):
+            if typed:
+                said.update(streaming=True, reveal=0, _typed=True)
+            self.hits = []
+            self.card = said
+            self._set("card", "Due")
+        self.speaker.language = "en"
+        self._with_voice(said["text"], show)
+        self.log("due: shown")
+
     def tick(self):
         now = time.monotonic()
         self._drain()
         self._show_live()
         self._show_cue()
         self._show_later()
+        self._show_due()
+        self._turn_down(now)
         self._update_hover(now)
         self._tell_wake()
         if bool(self.notes) != self._awake:                       # the PC doesn't go to sleep in the middle of a recording
@@ -321,7 +381,7 @@ class Controller:
         if now - getattr(self, "_ask_t", 0.0) > 0.7:
             self._ask_t = now
             self._typed_question()
-        if self.mode in ("card", "compose") and self.card is not None and now - self.mode_since > 0.5 and self.card.get("variant") != 5:   # the Time's up card stays until dismissed
+        if self.mode in ("card", "compose") and self.card is not None and now - self.mode_since > (4.0 if self.card.get("popup") else 0.5) and self.card.get("variant") != 5:   # the Time's up card stays until dismissed
             try:
                 import ctypes
                 from ctypes import wintypes as _wt
@@ -590,7 +650,10 @@ class Controller:
     def compose_input(self, ch):
         if ch == "\x16":                                          # Ctrl+V: paste the clipboard (one line) into the box or the field being edited
             try:
-                clip = " ".join(w.get_clipboard_text().split())
+                clip = w.get_clipboard_text()
+                if self.mode == "compose" and (vo_music.adding(self.compose_text) or vo_music.adding(clip.strip())):     # a list of songs: keep them apart
+                    clip = ", ".join(line.strip(" ,;") for line in clip.splitlines() if line.strip(" ,;")).replace(":, ", ": ")
+                clip = " ".join(clip.split())
             except Exception as exc:
                 self.log("paste failed: %r" % (exc,))
                 return
@@ -612,7 +675,7 @@ class Controller:
     def card_scroll(self, delta):
         """Mouse wheel over a long answer: scroll its text (and keep the card open while reading)."""
         c = self.card
-        if self.mode == "card" and c and c.get("kind") in ("answer", "error", "recap") and c.get("_smax"):
+        if self.mode == "card" and c and c.get("kind") in ("answer", "error", "recap", "music") and c.get("_smax"):
             c["scroll"] = max(0.0, min(float(c["_smax"]), float(c.get("scroll", 0)) - delta / 120.0 * 44))
             self.mode_since = time.monotonic()
 
@@ -660,6 +723,8 @@ class Controller:
             import vo_web
             self.log("health: web search engine = %s%s" % (vo_web.engine(), ", local only is ON" if vo_web.local_only() else ""))
             import vo_claude
+            import vo_past
+            vo_past.fill(os.path.dirname(vo_agent.CHAT_FILE), vo_agent.CHAT["turns"], vo_agent.CHAT.get("first", ""))     # once: keep the chats saved so far
             self.log("health: AI brain = %s" % ({"api": "Claude API (%s)" % vo_claude.model(), "cli": "Claude on your subscription (%s)" % (vo_claude._cli_model())}.get(vo_claude.mode(), "local %s" % vo_agent.MODEL) if vo_claude.available() else "local %s" % vo_agent.MODEL))
         except Exception:
             pass
@@ -813,7 +878,7 @@ class Controller:
                 try:
                     if not self.helper.dead:
                         self.helper.send("NOTES OFF")
-                        notes.done.wait(20)
+                        notes.done.wait(60)
                     seconds = notes.seconds()
                     self.log("recording stopped after %d s, %d words" % (seconds, notes.words))
                 finally:
@@ -961,6 +1026,8 @@ class Controller:
                     pass
             elif line == "LISTENING":
                 pass
+            elif line.startswith("MODEL "):
+                self.log("speech model: " + line[6:])
             elif line.startswith("DEVICE "):
                 self.helper.device, _, why = line[7:].strip().partition(" ")
                 self.log("speech recognition runs on the %s" % ("graphics card" if self.helper.device == "cuda" else "processor (%s)" % why))
@@ -981,8 +1048,25 @@ class Controller:
             return False
         return True
 
+    def _ask_from_screen(self, q, kind):
+        """The Try button on "what can you do": asked as if you had said it."""
+        self.try_next = (q, kind)
+
     def _typed_question(self):
         """A question dropped into data\\ask.txt is answered like a spoken one (handy for testing without a microphone)."""
+        tried = getattr(self, "try_next", None)
+        if tried and self.mode in ("idle", "message", "error", "card"):
+            self.try_next = None
+            q, kind = tried
+            if kind != "screen":                                 # the answer is a card on the bar: the big screen folds away first
+                import vo_viewer
+                vo_viewer.close()
+            self.speaker.stop()
+            self.listen_kind, self.target_app, self.shot = "agent", "", None
+            self._req = getattr(self, "_req", 0) + 1
+            self._set("thinking", q)
+            threading.Thread(target=self._run_agent, args=(q, "", None, self._req), name="agent", daemon=True).start()
+            return
         dpath = os.path.join(os.path.dirname(self.log_path), "drop.txt")        # test hook: a file path in data\drop.txt acts like a file dropped on the bar
         try:
             with open(dpath, encoding="utf-8") as f:
@@ -1011,6 +1095,10 @@ class Controller:
             return
         if self.mode != "transcribing":
             return
+        if vo_parts.nothing_said(text):                      # silence that the speech model filled with "thank you for watching"
+            text = ""
+        if not text.strip() and self.listen_kind == "agent" and self.shot:
+            text = "What is this?"                           # you drew around something and said nothing: that is the question
         if not text.strip():
             self._set("error", "No speech detected", ERROR_S)
             return
@@ -1145,7 +1233,7 @@ class Controller:
                 c["reveal"] = n
             c["scroll"] = 10 ** 6                              # long answers follow the newest line
 
-    def _run_agent(self, q, app, shot=None, rid=0):
+    def _run_agent(self, q, app, shot=None, rid=0, again=False):
         t0 = time.monotonic()
         setting = self.settings().get("speechLanguage", "en")
         vo_lang.NOW[0] = self.speaker.language = vo_lang.current(setting, getattr(self, "heard", None), q)
@@ -1156,7 +1244,8 @@ class Controller:
         if noting is False:
             wake = None                                       # "stop listening" while it is recording means the recording
         old_notes = not shot and noting is None and vo_notes.wants_last(plain_q)
-        if not shot and wake is None and noting is None and not old_notes and (self._screen(q, app, rid) or self._explain(q, app, rid)):
+        import vo_past
+        if not shot and wake is None and noting is None and not old_notes and not vo_past.wants(plain_q) and (self._screen(q, app, rid) or self._explain(q, app, rid)):
             return
         written = None
         if noting is False or old_notes:
@@ -1180,6 +1269,12 @@ class Controller:
                     self.speaker.queue(sentence)
             vo_agent.SPEAK_CB[0] = _say_now
         vo_agent.SELECTION[0] = ""
+        # asked about a part while in EasyEDA: look at that window
+        seen = getattr(self, "target_hwnd", None)
+        vo_parts.DESIGN[0] = bool(seen) and vo_parts.is_design_window(w.window_title(seen))
+        if vo_parts.DESIGN[0] and vo_parts.wants_picture(q):
+            whole = vo_parts.snapshot(seen)                    # the side panel has the value and footprint
+            shot = vo_parts.join(shot, whole) if shot else whole
         if app and not shot and vo_bench.selection_trigger(q):      # "explain this": copy what is highlighted where you were
             try:
                 vo_agent.SELECTION[0] = w.copy_selection(getattr(self, "target_hwnd", None)).strip()
@@ -1214,6 +1309,15 @@ class Controller:
             vo_agent.SPEAK_CB[0] = None
             vo_agent.LIVE_CB[0] = None
             self._patience = 150
+        if card.get("kind") == "redirect":                  # Claude worked out which feature you meant: run that command
+            if again or not self._answering(rid):
+                return
+            self.log("understood as one of EDITH's own commands")
+            vo_agent.NO_REDIRECT.on = True
+            try:
+                return self._run_agent(card["command"], app, None, rid, again=True)
+            finally:
+                vo_agent.NO_REDIRECT.on = False
         if card.get("kind") == "recap" and noting is False:
             self._remember_notes(card["text"])
         if self._answering(rid) and self.card and self.card.get("streaming"):       # let the typing catch up with the finished text before the card is swapped
@@ -1245,6 +1349,8 @@ class Controller:
     def _deliver(self, q, card, app, t0, streamed):
         """Put a finished answer on the bar, say it, and save it in the history."""
         self.hits = []
+        if card.get("open"):                         # "connect my Gmail": bring up the control app there
+            self.open_dashboard(card["open"])
         if card.get("dock_only"):                    # a new timer goes straight to the docked bar
             def dock(typed):
                 self.card = None
@@ -1287,7 +1393,11 @@ class Controller:
         """"How does a motor work": the bar stretches out into a whiteboard, and EDITH draws it while saying it. False when this isn't that kind of question."""
         import vo_board
         import vo_claude
+        import vo_pcb
         import vo_viewer
+        import vo_classroom
+        if vo_pcb.wants(q) or vo_classroom.wants(q):             # "draw me a PCB" is a board to make, not something to explain
+            return False
         before = vo_viewer.BOARD[0] if vo_viewer.is_open() else None
         before = before if before and before.__class__ is vo_board.Board and before.now >= 0 and vo_board.follows(q, before) else None
         what = vo_board.topic(q) or (q if before else None)
@@ -1346,6 +1456,21 @@ class Controller:
         import vo_viewer
         t0, here = time.monotonic(), vo_viewer.BOARD[0] if vo_viewer.is_open() else None
         ai = vo_claude.available() and not vo_web.local_only()
+        import vo_classroom
+        asked = vo_classroom.wants(q)
+        if asked:                                            # a picture of your Classroom, taken before anything covers it
+            shot = vo_classroom.picture(getattr(self, "target_hwnd", None)) if asked == "look" and ai else None
+            if not shot:
+                return False                                 # no browser in front: the page is opened instead
+            self._seen.add(rid)
+            screen = vo_screens.Projects(q, picture=shot)
+            screen.tell = vo_viewer.tell
+            if not self._show_screen(screen):
+                os.remove(shot)
+                self.events.put(("message", "I couldn't open the big screen."))
+                return True
+            self._tell_board(screen, q, app, rid, t0)
+            return True
         if ai and isinstance(here, (vo_screens.Compare, vo_screens.Recap)) and here.steps and here.follows(q):
             self.log("%s: answering there" % here.kind)
             return self._answer_there(here, q, app, rid, t0)
@@ -1409,8 +1534,8 @@ class Controller:
         def write():
             board.write(self._ask_claude, self._past(q) if q else ())
             self.log("%s: %d steps written in %.1f s%s" % (name, len(board.steps), time.monotonic() - t0, ", then %s" % board.error if board.error else ""))
-            if board.steps and q:
-                self._told(q, " ".join(s["say"] for s in board.steps), app, t0)
+            if board.steps and q and not getattr(board, "private", False):
+                self._told(q, " ".join(s["say"] for s in board.steps if not s.get("private")), app, t0)
             if board.saved:                                  # kept while it was still being written
                 vo_screens.keep(board)
 
@@ -1466,8 +1591,42 @@ class Controller:
         self.card = {"kind": "answer", "title": question, "text": reply, "live": True, "reply": reply}
         self._set("card", question)
 
+    def _music_button(self, op):
+        """A button on the record player, big or small."""
+        c = self.card if self.card and self.card.get("kind") == "music" else None
+        if c:
+            self.mode_since = time.monotonic()                   # in use: it stays open
+        what, _, n = op.partition(":")
+        if op == "open":                                         # from the small player to the whole one
+            self.card, self.hits = vo_music.card(), []
+            self._set("card", "Music")
+        elif what == "tab" and c:
+            c["tab"], c["scroll"] = n, 0
+        elif what == "add":                                      # the type box, ready for your list
+            self.open_composer()
+            self.compose_text = "Add to my songs: "
+        elif what == "mine":
+            vo_music.play_mine_from(int(n))
+        elif what == "drop":
+            songs = vo_music.liked()
+            if int(n) < len(songs):
+                vo_music.unlike(songs[int(n)])
+        elif what == "save":
+            ideas = vo_music.suggestions()[0]
+            if int(n) < len(ideas):
+                vo_music.like([ideas[int(n)]])
+        else:
+            vo_music.control(op)
+            if op == "stop" and c:
+                self.card = None
+                self._set("idle")
+
     def card_action(self, action):
-        if action == "copy" and self.card:
+        if isinstance(action, str) and action.startswith("connect:"):
+            self.card = None
+            self._set("idle")
+            self.open_dashboard("apps/" + action[8:] if action[8:] else "apps")
+        elif action == "copy" and self.card:
             text = self.card.get("text", "")
             links = [src[2] for src in (self.card.get("sources") or [])[:4] if src[2].startswith("http")]
             if links:
@@ -1481,11 +1640,22 @@ class Controller:
                         self.card["copied"] = time.monotonic()
             except OSError as exc:
                 self.log("could not copy the sketch: %r" % (exc,))
+        elif isinstance(action, str) and action.startswith("copytext:") and self.card:
+            if w.set_clipboard_text(action[9:]):
+                self.card["note"] = "Copied %s. Paste it into EasyEDA's library search." % action[9:]
         elif action == "replace" and self.card and self.card.get("replace"):
             threading.Thread(target=self._replace_selection, args=(self.card,), name="replace", daemon=True).start()
         elif action == "problem" and self.card and not self.card.get("noted"):
             vo_daily.report(self.text, self.card.get("text", ""))
             self.card["noted"] = True
+        elif action == "plan:open":
+            import vo_screens
+            import vo_viewer
+            screen = vo_screens.Projects("show my projects")
+            screen.tell = vo_viewer.tell
+            self.card = None
+            self._set("idle")
+            self._from_screen(screen)
         elif isinstance(action, str) and action.startswith("todo:") and self.card:
             _, op, item_id = action.split(":", 2)
             self.hits = []
@@ -1501,6 +1671,8 @@ class Controller:
             card["todo"] = []
             card["buttons"] = [("Added to your list", "")] + card["buttons"][1:]
             self.mode_since = time.monotonic()
+        elif isinstance(action, str) and action.startswith("music:"):
+            self._music_button(action[6:])
         elif action == "close":
             self.speaker.stop()
             self.card = None
@@ -1569,6 +1741,10 @@ class Controller:
                 self.log("find a file: " + vo_extra.open_found(action[9:], show=action.startswith("showfile:")))
             except Exception as exc:
                 self.log("find a file failed: %r" % (exc,))
+        elif isinstance(action, str) and action.startswith("drawing:"):
+            path = vo_parts.drawing_file(action[8:])            # only a part drawing EDITH saved herself
+            if path:
+                os.startfile(path)
         elif isinstance(action, str) and action.startswith("view3d:"):
             self.speaker.stop()                              # you want to look now, not listen
             self._req = getattr(self, "_req", 0) + 1         # and nothing more of that answer is said

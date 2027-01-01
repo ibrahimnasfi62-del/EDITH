@@ -55,13 +55,15 @@ LAST = {"answer": ""}
 
 
 @vo_status.doing("Searching web")
-def search(q, n=5):
-    """-> list of {title, url, snippet}"""
+def search(q, n=5, sites=None):
+    """-> list of {title, url, snippet}; sites: only look on these"""
     eng = engine()
+    if sites and eng != "tavily":
+        q += " site:" + sites[0]
     out = []
     LAST["answer"] = ""
     if eng == "tavily":
-        d = _post("https://api.tavily.com/search", {"query": q, "max_results": n, "search_depth": "basic", "include_answer": "basic"},
+        d = _post("https://api.tavily.com/search", {"query": q, "max_results": n, "search_depth": "basic", "include_answer": "basic", **({"include_domains": sites} if sites else {})},
                   {"Authorization": "Bearer " + _key("tavily_key.txt")})
         LAST["answer"] = _clean(d.get("answer"))                      # Tavily writes a short answer itself, which saves a slow local-AI step
         for it in d.get("results", [])[:n]:
@@ -212,7 +214,7 @@ def answer(q, llm, ask=None, calc=None):
 
 
 # ---- which questions go to the web ----
-_EXPLICIT = re.compile(r"^(?:please\s+|can you\s+|could you\s+|hey\s+)*(?:google|search(?:\s+(?:google|the web|the internet|online))?(?:\s+for)?|look\s+up|look\s+online\s+for|find\s+online|search\s+up)\s+(.+?)[?.!]*$", re.I)
+_EXPLICIT = re.compile(r"^(?:please\s+|can you\s+|could you\s+|hey\s+)*(?:google(?!\s+(?:drive|docs|sheets|slides|maps|calendar|classroom|chrome|is|was|has)\b)|search(?:\s+(?:google|the web|the internet|online))?(?:\s+for)?|look\s+up(?!\s+(?:is|was|are)\b)|look\s+online\s+for|find\s+online|search\s+up)\s+(.+?)[?.!]*$", re.I)
 _PRICE = re.compile(r"\b(?:what(?:'s| is| are) the (?:price|cost) of|how much (?:is|are|does|do|would)\b.*?(?:cost|go for)?|price of|how much for)\s*(.*)", re.I)
 
 

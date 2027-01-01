@@ -123,7 +123,7 @@ def _cli_stream(system, messages, on_text=None, timeout=60, image=None):
     cmd = [cli_path(), "-p"] + (["--input-format", "stream-json"] if via_stdin else [prompt]) + ["--model", _cli_model()] \
         + (["--system-prompt-file", long_system] if long_system else ["--system-prompt", system]) \
         + ["--effort", _read("claude_effort.txt") or "low", "--tools", "", "--no-session-persistence", "--output-format", "stream-json",
-           "--include-partial-messages", "--verbose", "--disable-slash-commands", "--setting-sources", ""]
+           "--include-partial-messages", "--verbose", "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config"]
     try:
         return _cli_run(cmd, prompt, on_text, timeout, image, via_stdin)
     finally:

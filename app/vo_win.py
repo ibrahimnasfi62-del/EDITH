@@ -241,6 +241,20 @@ def system_scale():
         return 1.0
 
 
+def can_interrupt():
+    """Is this a fair moment to bring something up? You have used the PC in the last minute, and Windows would show a notification:
+    no full-screen game or video, no presentation, no do-not-disturb."""
+    class Last(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+    last = Last(ctypes.sizeof(Last), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(last)):
+        return False
+    if (ctypes.windll.kernel32.GetTickCount() - last.dwTime) & 0xFFFFFFFF > 60000:
+        return False
+    state = ctypes.c_int(0)
+    return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) != 0 or state.value == 5
+
+
 def keep_awake(on):
     """While on, Windows doesn't put the PC to sleep by itself (the screen may still switch off). Call it from one and the same thread."""
     ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000000 | (0x00000001 if on else 0)))

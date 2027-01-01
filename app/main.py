@@ -183,6 +183,7 @@ def main():
     pill.create()
     import threading as _th
     _th.Thread(target=ctl.health_check, name="health", daemon=True).start()
+    ctl.watch_plan()
     import vo_draw
     draw = vo_draw.DrawWindow(ctl)
     ctl.draw = draw

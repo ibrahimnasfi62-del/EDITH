@@ -326,9 +326,20 @@ def t_research(topic):
     return vo_extra.research(topic, _llm, vo_web._domain)
 
 
+def _my_gmail(question):
+    """Gmail through your Claude account, when it isn't connected directly. -> a card, or None."""
+    import vo_myapps
+    if not vo_myapps.on():
+        return None
+    return vo_myapps.answer("gmail", question, CHAT["turns"][-4:])
+
+
 def t_inbox_digest():
     import vo_extra
     if not vo_connect.connected("gmail", "imap"):
+        card = _my_gmail("Summarize my unread and important email from the last few days, and say which need a reply.")
+        if card:
+            return card
         return _not_connected(_sample["email"]("inbox", "", "", ""), "Email")
     return vo_extra.digest_card(_llm)
 
@@ -336,6 +347,9 @@ def t_inbox_digest():
 def t_email_search(question):
     import vo_extra
     if not vo_connect.connected("gmail", "imap"):
+        card = _my_gmail(question)
+        if card:
+            return card
         return _not_connected(_sample["email"]("inbox", "", "", ""), "Email")
     return vo_extra.email_search(question, _llm, vo_claude.complete if vo_claude.available() else None)
 
@@ -343,6 +357,9 @@ def t_email_search(question):
 def t_email_reply(who, message=""):
     import vo_extra
     if not vo_connect.connected("gmail", "imap"):
+        import vo_myapps
+        if vo_myapps.on():
+            return vo_myapps.cant_write()
         return _not_connected(_sample["email"]("draft", who, "", ""), "Email")
     aid = "gmail" if vo_connect.connected("gmail") else "imap"
     acct = vo_connect.get(aid)["fields"]
@@ -610,7 +627,7 @@ def _fail(title, exc):
 
 
 def _not_connected(card, app):
-    card["reply"] = card.get("reply", "").replace("Sample data.", "").strip() + " %s isn't connected yet - open Settings > Apps to connect it." % app
+    card["reply"] = card.get("reply", "").replace("Sample data.", "").strip() + " %s isn't connected yet. Say: connect my %s." % (app, app.lower())
     return card
 
 
@@ -643,6 +660,11 @@ def _write_email(raw, name, who, sender):
 
 def t_email(action="inbox", to="", subject="", topic="", raw=""):
     if not vo_connect.connected("gmail", "imap"):
+        import vo_myapps
+        if vo_myapps.on():
+            if action == "draft":
+                return vo_myapps.cant_write()
+            return _my_gmail(raw or "Show my latest emails and say which need a reply.")
         return _not_connected(_sample["email"](action, to, subject, topic), "Email")
     try:
         aid = "gmail" if vo_connect.connected("gmail") else "imap"
@@ -916,6 +938,9 @@ def _mind_command(q):
     return None
 
 
+_LEAD = r"^(?:(?:please|hey|ok(?:ay)?|and|now|edith|can you|could you|will you)[,]?\s+)*"
+
+
 def local(q):
     """Things the laptop can do by itself. Returns a card or None."""
     l = q.lower().strip().rstrip("?.! ")
@@ -974,9 +999,9 @@ def local(q):
             r = vo_user.add_timer((name[0].upper() + name[1:] + " timer")[:40], secs)
             return {"kind": "timer", "variant": 3, "id": r["id"], "label": r["text"], "total": float(secs), "end": r["due"],
                     "live": True, "dock_only": True, "reply": "Timer set for %s." % lab}
-    if re.search(r"\bwhat(?:'s| is) the time\b|\bwhat time is it\b|\bcurrent time\b", l):
+    if re.match(_LEAD + r"(?:(?:what(?:'s| is) the (?:current )?time|what time is it|tell me the time|current time)(?:\s+(?:right now|now|here|please|today))*)$", l):
         return _say("Time", now.strftime("It's %I:%M %p.").replace(" 0", " ").replace("It's 0", "It's "))
-    if re.search(r"\bwhat(?:'s| is) (?:the )?(?:date|day)\b|\bwhat day is it\b|\btoday's date\b", l):
+    if re.match(_LEAD + r"(?:(?:what(?:'s| is) (?:the |today's )?(?:date|day)(?: is it)?|what day is (?:it|today)|(?:what(?:'s| is) )?today's date)(?:\s+(?:today|right now|now|please))*)$", l):
         return _say("Date", now.strftime("It's %A, %B ") + str(now.day) + now.strftime(", %Y."))
     m = re.search(r"(?:set|start)\s+(?:a\s+)?timer\s+(?:for\s+)?(.+)|remind me\s+(?:to\s+)?(.+)", l)
     if m and re.search(r"remind me\s+(?:what|about|of|who|where|how|which)\b", l):
@@ -991,7 +1016,7 @@ def local(q):
             threading.Timer(secs, lambda: NOTIFY[0] and NOTIFY[0](msg[:40])).start()
             return _say("Timer set" if what == "Timer" else "Reminder set", ("Timer set for %s." % label) if what == "Timer"
                         else "I'll remind you to %s in %s." % (what, label))
-    m = re.search(r"(?:take|make|write|add)\s+a\s+note[:,]?\s*(?:that\s+)?(.+)|^note(?: that)?[:,]?\s+(.+)", q, re.I)
+    m = re.match(_LEAD + r"(?:(?:take|make|write|add)\s+a\s+note(?!\s+(?:to|for)\s+(?:my|the|our)\b)[:,]?\s*(?:that\s+)?(.+)|note(?:\s+that\b|[:,])\s*(.+))", q.strip(), re.I)
     if m:
         text = (m.group(1) or m.group(2)).strip()
         folder = os.path.join(os.path.expanduser("~"), "Documents", "EDITH Notes")
@@ -1009,7 +1034,7 @@ def local(q):
             return _say("Answer", "%s = %s" % (m.group(1).strip(), _num(_calc(ast.parse(expr.strip(), mode="eval")))))
         except Exception:
             pass
-    m = re.match(r"(?:search(?: the web| google)?(?: for)?|google|look up)\s+(.+)", q, re.I)
+    m = re.match(r"(?:search(?: the web| google)?(?: for)?|google(?!\s+(?:drive|docs|sheets|slides|maps|calendar|classroom|chrome|is|was|has)\b)|look up(?!\s+(?:is|was|are)\b))\s+(.+)", q, re.I)
     if m:
         webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(m.group(1).strip()))
         return _say("Searching the web", "Opened a web search for: " + m.group(1).strip())
@@ -1144,19 +1169,27 @@ def _claude_system(question):
     return s
 
 
+NO_REDIRECT = threading.local()      # set while running a command Claude picked: it may not pick again
+
+
 def claude_ask(question):
     """Claude answers (streamed to the voice) or picks a tool. Raises if Claude can't be used, so the caller can fall back to the local AI."""
     msgs = _history_messages(CHAT["turns"]) + [{"role": "user", "content": question}]
     cb = SPEAK_CB[0]
     system = _claude_system(question)
+    import vo_skills
+    own = [] if getattr(NO_REDIRECT, "on", False) else [vo_skills.TOOL]
+    if own:
+        system += (" First work out what they actually want done. If it needs a feature of this laptop (to-dos, timers, files, apps, big screens, "
+                   "and so on), use the edith tool instead of explaining how or saying you can't.")
     if vo_claude.mode() == "cli":                           # the subscription route has no tool calling: tools are asked for in one line of text
         lines = []
-        for t in vo_claude.to_anthropic_tools(TOOLS) + [WEB_TOOL]:
+        for t in vo_claude.to_anthropic_tools(TOOLS) + [WEB_TOOL] + own:
             props = ", ".join("%s%s" % (k, " (%s)" % "/".join(v["enum"]) if v.get("enum") else "") for k, v in t["input_schema"]["properties"].items())
             lines.append("- %s(%s): %s" % (t["name"], props, t["description"]))
         system += ("\n\nTools you can use. To use one, reply with ONLY this single line and nothing else: TOOL {\"name\": \"<tool>\", \"input\": {<arguments>}}\n" + "\n".join(lines))
     sent = _Sentencer(cb)
-    head = [""]                                              # hold back the first few characters so a TOOL line is never read out loud
+    head, hush = [""], [False]                               # hold back the first few characters so a TOOL line is never read out loud
     live, acc = LIVE_CB[0], [""]
 
     def show(piece):                                         # the same text goes to the card on screen as it is written
@@ -1165,6 +1198,8 @@ def claude_ask(question):
             live(_PIC_LINE.sub("", re.sub(r"[*#`_]+", "", acc[0])).strip())
 
     def on_text(piece):
+        if hush[0]:                                          # the rest of a TOOL line: not for the voice or the card
+            return
         if head[0] is None:
             sent.feed(piece)
             show(piece)
@@ -1172,11 +1207,13 @@ def claude_ask(question):
         head[0] += piece
         if len(head[0]) >= 5 or " " in head[0]:
             first, head[0] = head[0], None
-            if not first.lstrip().startswith("TOOL"):
+            if first.lstrip().startswith("TOOL"):
+                hush[0] = True
+            else:
                 sent.feed(first)
                 show(first)
     text, tool = vo_claude.stream(system, msgs, max_tokens=500, on_text=on_text if (cb or live) else None,
-                                  tools=vo_claude.to_anthropic_tools(TOOLS) + [WEB_TOOL])
+                                  tools=vo_claude.to_anthropic_tools(TOOLS) + [WEB_TOOL] + own)
     if not tool and text.lstrip().startswith("TOOL"):
         try:
             tool = json.loads(text.lstrip()[4:].strip().splitlines()[0])
@@ -1190,6 +1227,11 @@ def claude_ask(question):
         sent.flush()
     if tool:
         name, args = tool.get("name"), tool.get("input") or {}
+        if name == "edith":
+            command = " ".join(str(args.get("command") or "").split())[:500]
+            if not command or not own:
+                raise ValueError("no command to run")
+            return {"kind": "redirect", "command": command}
         if name == "web_search":
             import vo_web
             try:
@@ -1377,13 +1419,13 @@ def _find_files(term):
 def local_safe(q):
     """Extra no-account tools (the useful, low-risk ones). Returns a card or None."""
     l = q.lower().strip().rstrip("?.! ")
-    if re.search(r"\b(pause|resume|play|stop)\b.*\b(music|song|track|video|media|playback)\b|^(pause|resume|play) (it|that)$", l):
+    if re.match(_LEAD + r"(?:(?:pause|resume|play|stop)\s+(?:(?:the|my|this|that|some)\s+)?(?:(?:current|youtube|spotify)\s+)?(?:music|song|track|video|media|playback)|(?:pause|resume|play) (?:it|that))(?:\s+please)?$", l):
         _media_key(VK_MEDIA["play"])
         return _say("Media", "Toggled play and pause.")
-    if re.search(r"\b(next|skip)\b.*\b(song|track)\b|^skip( this)?( song| track)?$", l):
+    if re.match(_LEAD + r"(?:(?:play\s+(?:the\s+)?)?next\s+(?:song|track)|skip(?:\s+(?:this|the))?(?:\s+(?:song|track))?)(?:\s+please)?$", l):
         _media_key(VK_MEDIA["next"])
         return _say("Media", "Skipped to the next track.")
-    if re.search(r"\b(previous|last)\s+(song|track)\b|\bgo back a (song|track)\b", l):
+    if re.match(_LEAD + r"(?:(?:play\s+(?:the\s+)?)?(?:previous|last)\s+(?:song|track)(?:\s+again)?|go back a (?:song|track))(?:\s+please)?$", l):
         _media_key(VK_MEDIA["prev"])
         return _say("Media", "Went back a track.")
     if re.match(r"(un)?mute( the)?( sound| volume| audio)?( on my (pc|computer|laptop))?$", l):
@@ -1477,6 +1519,18 @@ def _run_tool(name, args):
 _LAST = {"tool": None, "args": None}
 
 
+def _pcb_llm(prompt, system="", tokens=3000):
+    """A circuit design is a long reply, so it skips the short limit on spoken answers."""
+    if vo_claude.available() and not vo_web.local_only():
+        try:
+            out = vo_claude.complete(system, prompt, max_tokens=tokens)
+            if out:
+                return out
+        except Exception as exc:
+            _claude_note_failure(exc)
+    return _llm(prompt, system=system, tokens=tokens)
+
+
 def _followup(q):
     """'and tomorrow?' / 'what about Paris?' after a weather or stock question: fill in what the earlier question was about."""
     m = re.match(r"^(?:and|what about|how about)\s+(.+?)[?.!]*$", q.strip(), re.I)
@@ -1567,6 +1621,12 @@ def _record_turn(q, reply, learn=True):
     """Adds a finished question and answer to today's chat, saves it, and lets the AI learn lasting facts from it."""
     if not CHAT["turns"]:
         CHAT["first"] = re.sub(r"^\[I circled[^\]]*\]\s*", "", q)       # the history row's title is what you said, without the note about the picture
+    try:                                                          # kept for good, so it can be searched months later
+        import vo_past
+        vo_past.add(os.path.dirname(CHAT_FILE), q, reply, CHAT["first"], list(CHAT["turns"]))
+    except Exception as exc:
+        if LOG[0]:
+            LOG[0]("chat not kept for later: %r" % (exc,))
     CHAT["turns"].append((q, reply))
     del CHAT["turns"][:-80]
     CHAT["t"] = time.time()
@@ -1609,9 +1669,11 @@ def ask(question):
         return {"kind": "answer", "title": "New chat", "text": "Okay, starting fresh.", "reply": "Okay, starting fresh.", "live": True, "autoclose": 4}
     if q and not _same_topic(q):
         new_chat()                                                # a new day: this question starts a new chat
-    mem = _remembered_image() if (q and CHAT.get("turns") and _PIC_REF.search(q)) else None      # "what was the price of that one" after circling something
+    import vo_past
+    looking_back = vo_past.wants(q)
+    mem = _remembered_image() if (q and CHAT.get("turns") and _PIC_REF.search(q) and not looking_back) else None      # "what was the price of that one" after circling something
     pics, sub = {}, None
-    if q and not mem and not vo_web.local_only():
+    if q and not mem and not looking_back and not vo_web.local_only():
         sub = vo_images.subject(q)
         if sub:                                                   # "what is a servo motor": fetch two pictures while the answer is being written
             def fetch_pics():
@@ -1623,6 +1685,8 @@ def ask(question):
             pw.start()
             pics["thread"] = pw
     card = ask_about_picture(q, mem, remember=False) if mem else _ask_inner(question)
+    if card.get("kind") == "redirect":                          # the bar runs it; that run is the one that is remembered
+        return card
     reply_text = (card.get("reply") or card.get("text") or "") if card.get("kind") == "answer" else ""
     chosen = card.pop("pic", None)                               # Claude said so itself while answering: no second question needed
     named = chosen or chosen is None and len(reply_text) > 40 and re.search(r"\b(?=\w*\d)(?=\w*[A-Za-z])\w{3,}\b", q)      # an answer from the web: only for something like "MG90S"
@@ -1653,7 +1717,7 @@ def ask(question):
         reply = (card.get("reply") or card.get("text") or "").strip()
         if q and not card.get("noted"):
             vo_daily.LAST[0] = (q, card.get("text") or reply)
-        if q and reply and card.get("kind") != "error":
+        if q and reply and card.get("kind") != "error" and not card.get("private"):     # private: never shown to an online AI
             _record_turn(q, reply)
     except Exception:
         pass
@@ -1673,10 +1737,35 @@ def _ask_inner(question):
         post = discord_trigger(question)
         if post is not None:
             return t_discord(post)
+        import vo_classroom
+        if vo_classroom.wants(question):                      # you sign in there yourself; see vo_classroom
+            return vo_classroom.card()
+        app = vo_connect.wants(question)                      # "connect my Gmail": the control app opens on that box
+        if app is not None:
+            name = vo_connect.APPS[app]["name"] if app else ""
+            text = "Opening %s. Follow the steps there." % name if app else "Opening your apps."
+            return {"kind": "answer", "title": "Apps", "text": text, "reply": text, "dock_only": True, "open": "apps/" + app if app else "apps"}
+        import vo_past
+        if vo_past.wants(question):                         # "what did you tell me about servos 3 months ago?"
+            with vo_status.doing("Searching your old chats"):
+                claude = vo_claude.complete if vo_claude.available() and not vo_web.local_only() else None
+                return vo_past.answer(os.path.dirname(CHAT_FILE), question, claude, CHAT["turns"], CHAT.get("first", ""))
+        import vo_parts
+        if vo_parts.wants_words(question):                  # "what's the JLCPCB part number for a 10k 0603 resistor?"
+            return vo_parts.answer(question)
+        import vo_pcb
+        if vo_pcb.wants(question):
+            with vo_status.doing("Designing the board"):
+                return vo_pcb.answer(question, _pcb_llm)
         import vo_arduino
         if vo_arduino.wants(question):
             return vo_arduino.answer(question, _llm)
-        card = local(question) or local_safe(question)
+        import vo_myapps
+        app = vo_myapps.wants(question, vo_connect)           # "did the school email me?" looked up through your Claude account
+        if app:
+            return vo_myapps.answer(app, question, CHAT["turns"][-4:])
+        import vo_music
+        card = vo_music.handle(question, _say) or local(question) or local_safe(question)
         if card:
             return card
         import vo_computer
@@ -1707,6 +1796,8 @@ def _ask_inner(question):
             if vo_extra.search_trigger(question):
                 return t_email_search(question)
         if vo_extra.drive_trigger(question) and vo_claude.available() and not vo_web.local_only():
+            if not vo_connect.connected("gdrive") and vo_myapps.on():
+                return vo_myapps.answer("gdrive", question, CHAT["turns"][-4:])
             return vo_extra.drive_card(question, vo_claude.complete, vo_connect.connected("gdrive"))
         if vo_extra.find_file_trigger(question):
             return vo_extra.find_file_card(question, _complete())
@@ -1862,6 +1953,12 @@ def _ask_about_picture(question, path):
                         "reply": "I got the area you drew, but I don't have a vision model installed yet."}
         with open(path, "rb") as f:
             img = base64.b64encode(f.read()).decode("ascii")
+        import vo_parts
+        if vo_claude.available() and vo_parts.wants_picture(question, circled=True):    # a part: what it is and its JLCPCB number
+            asked = vo_parts.wants_picture(question, design=False)          # asked for the number in so many words
+            part = vo_parts.answer(question, img, maybe=not asked and not vo_parts.DESIGN[0])
+            if part:
+                return part
         if re.search(r"\b(?:price|cost|how much|how many|buy|where (?:can|do) i (?:get|buy)|reviews?|google|search|look (?:it |this |that )?up|find (?:it|this|out)|specs?|rated|rating|datasheet|lift|move|carry|pull|push|hold|support|drive|handle|withstand|max(?:imum)?)\b", question, re.I) \
                 and not vo_web.local_only() and vo_web.engine() != "basic":
             return _picture_search(question, model, img, "I couldn't tell what that is.")      # one vision call instead of two
@@ -1907,6 +2004,9 @@ def card_height(cv, c):
         return vo_bench.height(cv, c) if k == "resistor" else vo_bench.todo_height(cv, c)
     if k == "place":
         return cards.place_height(cv, c)
+    if k == "music":
+        import vo_player
+        return vo_player.height(cv, c)
     if k == "timer":
         import vo_timercard
         return vo_timercard.height(cv, c)
@@ -2188,6 +2288,11 @@ def paint_card(cv, c, x, y, hits):
         vo_timercard.paint(cv, c, x, y, W_IN, hits)
         cv.clip_reset()
         cv.del_path(clip)
+        cv.stroke_round_rect(x + .5, y + .5, W_IN - 1, h - 1, 18.5, WHITE(0.10), 1.0)
+        return h
+    if k == "music":
+        import vo_player
+        vo_player.paint(cv, c, x, y, W_IN, hits)
         cv.stroke_round_rect(x + .5, y + .5, W_IN - 1, h - 1, 18.5, WHITE(0.10), 1.0)
         return h
     if k == "recap":

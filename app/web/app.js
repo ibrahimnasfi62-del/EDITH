@@ -137,7 +137,7 @@
     var bottom = document.getElementById("nav-bottom"); bottom.textContent = "";
     bottom.appendChild(navButton(["settings", "Settings", "settings"]));
   }
-  function go(page) { S.page = pageName(page); location.hash = "#/" + S.page; render(); }
+  function go(page) { var p = String(page).split("/"); S.page = pageName(p[0]); S.openApp = p[1] || null; location.hash = "#/" + S.page + (p[1] ? "/" + p[1] : ""); render(); }
   function render(keepScroll) {
     [].forEach.call(document.querySelectorAll(".nav-item"), function (b) {
       var on = b.getAttribute("data-page") === S.page;
@@ -417,40 +417,123 @@
   // ---------------------------------------------------------------- apps: connect your own accounts (credentials are stored encrypted on this PC)
   function pageApps(root) {
     root.appendChild(title("Apps", "Connect an account, then ask EDITH about it. Sign-in details stay on this PC, encrypted for your Windows account."));
+    var apps = [];
+    var paste = h("input", { class: "conn-in", type: "password", placeholder: "Paste here", autocomplete: "off", spellcheck: "false", "aria-label": "Paste a link, code or email address" });
+    var said = h("div", { class: "conn-msg", role: "status" });
+    function connectPasted() {
+      var text = paste.value;
+      if (!text.trim()) return;
+      said.className = "conn-msg"; said.textContent = "Looking...";
+      post("/api/connections/identify", { text: text }).then(function (r) {
+        var a = apps.filter(function (x) { return x.id === r.app; })[0];
+        if (!a) { said.className = "conn-msg bad"; said.textContent = r.message; return; }
+        paste.value = ""; said.textContent = "";
+        if (!r.ready || a.connected) { openConnect(a, draw, r.fields, r.message); return; }      // never replaces a working one unasked
+        said.textContent = "That's " + a.name + ". Checking it...";
+        post("/api/connections/" + a.id, { fields: r.fields }).then(function (c) {
+          if (c.ok) { said.textContent = ""; toast(a.name + " connected"); draw(c.status); }
+          else { said.textContent = ""; openConnect(a, draw, r.fields, c.message, true); }
+        }).catch(function () { said.className = "conn-msg bad"; said.textContent = "Something went wrong."; });
+      }).catch(function () { said.className = "conn-msg bad"; said.textContent = "Something went wrong."; });
+    }
+    paste.addEventListener("paste", function () { setTimeout(connectPasted, 0); });
+    paste.addEventListener("keydown", function (e) { if (e.key === "Enter") connectPasted(); });
+    root.appendChild(h("div", { class: "card p4 paste-box" },
+      h("b", { text: "Got a link or a code?" }),
+      h("span", { text: "Paste it and EDITH works out which app it is: a calendar address, a Discord webhook, a Slack or GitHub token, or your email address." }),
+      h("div", { class: "paste-row" }, paste, h("button", { class: "btn primary", onclick: connectPasted }, "Connect")), said));
+    var mine = h("div");
+    root.appendChild(mine);
     var holder = h("div");
     root.appendChild(holder);
+    var claude = { on: false, possible: false }, last = null;
+    function drawMine() {
+      mine.textContent = "";
+      if (!claude.possible && !claude.on) return;            // only with a Claude subscription sign-in
+      mine.appendChild(h("div", { class: "card p4 mine-box" },
+        h("div", { class: "who" },
+          h("b", { text: "Read Gmail and Drive with your Claude account" }),
+          h("span", { text: claude.possible
+            ? "No passwords to set up. It can search and read, never send, change or delete. What it reads goes to Anthropic when you ask."
+            : "On, but it needs Claude on your subscription. Turn that on in Settings." })),
+        toggle(claude.on, "Read Gmail and Drive with your Claude account", function () {
+          post("/api/claude-apps", { on: !claude.on }).then(function (c) { claude = c; drawMine(); if (last) draw(last); });
+        })));
+    }
+    api("/api/claude-apps").then(function (c) { claude = c; drawMine(); if (last) draw(last); }).catch(function () {});
     function draw(st) {
+      apps = st.apps;
+      last = st;
       holder.textContent = "";
       holder.appendChild(h("div", { class: "apps-grid" }, st.apps.map(function (a) {
         var ico = h("span", { class: "ai", text: a.name.charAt(0) }); ico.style.background = a.color;
         return h("div", { class: "card app-tile" + (a.connected ? " on" : "") }, ico,
-          h("div", { class: "who" }, h("b", { text: a.name }), h("span", { text: a.connected ? (a.values.address || a.values.site || "Connected") : a.kind })),
+          h("div", { class: "who" }, h("b", { text: a.name }), h("span", { text: a.connected ? (a.values.address || a.values.site || "Connected")
+            : claude.on && claude.possible && (a.id === "gmail" || a.id === "gdrive") ? "Reading through Claude" : a.kind })),
           h("button", { class: "btn" + (a.connected ? "" : " primary"), onclick: function () { openConnect(a, draw); } }, a.connected ? "Manage" : "Connect"));
       })));
       var tips = [];
       st.apps.filter(function (a) { return a.connected; }).forEach(function (a) { tips = tips.concat(a.try); });
       if (tips.length) holder.appendChild(panel("Try saying", null, h("div", { class: "chips" }, tips.map(function (t) { return h("span", { class: "chip", text: "\u201c" + t + "\u201d" }); }))));
+      var wanted = S.openApp; S.openApp = null;
+      var target = st.apps.filter(function (a) { return a.id === wanted; })[0];
+      if (target) openConnect(target, draw);
     }
     api("/api/connections").then(draw).catch(function () { holder.appendChild(empty("Could not load apps.")); });
   }
 
-  function openConnect(a, redraw) {
+  function openConnect(a, redraw, preset, note, bad) {
+    var old = document.getElementById("connect-overlay"); if (old) old.remove();
     var inputs = {};
-    var msg = h("div", { class: "conn-msg" });
+    var msg = h("div", { class: "conn-msg" + (bad ? " bad" : ""), role: "status", text: note || "" });
     var body = h("div", { class: "modal", role: "dialog", "aria-label": a.name, style: "width:min(520px,calc(100vw - 48px))" });
     var ov = h("div", { class: "overlay", id: "connect-overlay", onclick: function (e) { if (e.target === ov) ov.remove(); } }, body);
     body.appendChild(h("div", { class: "modal-head" }, h("h2", { text: (a.connected ? "Manage " : "Connect ") + a.name }),
       h("button", { class: "btn icon", "aria-label": "Close", onclick: function () { ov.remove(); } }, icon("x", 14))));
     if (a.connected) body.appendChild(h("div", { class: "conn-ok", text: "Connected" + (a.verified ? " - " + a.verified : "") }));
-    body.appendChild(h("ol", { class: "conn-how" }, a.how.map(function (t) { return h("li", { text: t }); })));
+    body.appendChild(h("ol", { class: "conn-how" }, a.how.map(function (step, i) {
+      return h("li", null, h("div", { class: "step" }, h("span", { text: step.text }),
+        step.link ? h("button", { class: "btn open", "aria-label": "Open the page for step " + (i + 1), onclick: function () { post("/api/connections/" + a.id + "/open", { step: i }); } }, "Open") : null));
+    })));
+    var extra = h("details", { class: "conn-more" }, h("summary", { text: "More options" }));
+    function filled() {                                          // everything it can't do without is there
+      return a.fields.every(function (f) { return f.optional || inputs[f.key].value.trim() || (a.connected && f.secret); });
+    }
     a.fields.forEach(function (f) {
       var inp = h("input", { class: "conn-in", type: f.secret ? "password" : "text", placeholder: a.connected && f.secret ? "Saved - leave blank to keep" : f.placeholder, autocomplete: "off", spellcheck: "false" });
-      if (!f.secret && a.values[f.key]) inp.value = a.values[f.key];
+      if (preset && preset[f.key]) inp.value = preset[f.key];
+      else if (!f.secret && a.values[f.key]) inp.value = a.values[f.key];
+      inp.addEventListener("keydown", function (e) { if (e.key === "Enter" && filled()) save(); });
+      inp.addEventListener("paste", function () {                // the last thing pasted: connect without another click
+        if (a.id !== "gdrive") setTimeout(function () { if (inp.value.trim() && filled()) save(); }, 0);
+      });
       inputs[f.key] = inp;
-      body.appendChild(h("label", { class: "conn-f" }, h("span", { text: f.label }), inp));
+      (f.optional ? extra : body).appendChild(h("label", { class: "conn-f" }, h("span", { text: f.label }), inp));
     });
+    if (a.id === "gdrive") {                                     // Google's own file instead of copying two codes
+      var file = h("input", { class: "conn-file", type: "file", accept: ".json,application/json" });
+      file.addEventListener("change", function () {
+        var one = file.files[0];
+        if (!one || one.size > 20000) { msg.className = "conn-msg bad"; msg.textContent = "Choose the small JSON file Google gave you."; return; }
+        one.text().then(function (text) { return post("/api/connections/identify", { text: text }); }).then(function (r) {
+          if (r.app !== "gdrive") { msg.className = "conn-msg bad"; msg.textContent = r.message; return; }
+          Object.keys(r.fields).forEach(function (k) { inputs[k].value = r.fields[k]; });
+          msg.className = "conn-msg"; msg.textContent = "Got it. Press Connect.";
+        });
+      });
+      body.appendChild(h("label", { class: "conn-f" }, h("span", { text: "Or choose the file Google gave you" }), file));
+    }
+    if (extra.children.length > 1) body.appendChild(extra);
     body.appendChild(msg);
-    var saveBtn = h("button", { class: "btn primary", onclick: function () {
+    if (a.start) body.insertBefore(h("button", { class: "btn", onclick: function () {
+      msg.className = "conn-msg"; msg.textContent = "Opening your browser...";
+      post("/api/connections/" + a.id + "/start", { site: inputs.site.value }).then(function (r) {
+        msg.className = r.ok ? "conn-msg" : "conn-msg bad"; msg.textContent = r.message;
+      }).catch(function () { msg.className = "conn-msg bad"; msg.textContent = "Something went wrong."; });
+    } }, a.start), inputs.code.parentNode);
+    var saveBtn = h("button", { class: "btn primary", onclick: function () { save(); } }, a.connected ? "Save & test" : "Connect");
+    function save() {
+      if (saveBtn.disabled) return;
       var fields = {}; Object.keys(inputs).forEach(function (k) { fields[k] = inputs[k].value; });
       msg.className = "conn-msg"; msg.textContent = "Checking the connection..."; saveBtn.disabled = true;
       post("/api/connections/" + a.id, { fields: fields }).then(function (r) {
@@ -458,7 +541,7 @@
         if (r.ok) { toast(a.name + " connected"); ov.remove(); redraw(r.status); }
         else { msg.className = "conn-msg bad"; msg.textContent = r.message; }
       }).catch(function () { saveBtn.disabled = false; msg.className = "conn-msg bad"; msg.textContent = "Something went wrong."; });
-    } }, a.connected ? "Save & test" : "Connect");
+    }
     var actions = h("div", { class: "conn-actions" });
     if (a.connected) actions.appendChild(h("button", { class: "btn danger", onclick: function () {
       api("/api/connections/" + a.id, { method: "DELETE" }).then(function (r) { toast(a.name + " disconnected"); ov.remove(); redraw(r.status); });
@@ -466,7 +549,8 @@
     actions.appendChild(h("span", { style: "flex:1" })); actions.appendChild(saveBtn);
     body.appendChild(actions);
     document.body.appendChild(ov);
-    var first = body.querySelector("input"); if (first) first.focus();
+    var empty1 = a.fields.filter(function (f) { return !f.optional && !inputs[f.key].value; })[0];
+    if (empty1) inputs[empty1.key].focus(); else saveBtn.focus();
   }
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") { var o = document.getElementById("connect-overlay"); if (o) o.remove(); } });
 
@@ -534,10 +618,12 @@
       if (e) c.querySelector(".time").textContent = when(e.time);
     });
   }
-  function fromHash() { return pageName((location.hash || "").replace(/^#\/?/, "")); }
+  function hashParts() { return (location.hash || "").replace(/^#\/?/, "").split("/"); }
+  function fromHash() { return pageName(hashParts()[0]); }
 
   buildShell();
   S.page = fromHash();
+  S.openApp = hashParts()[1] || null;                          // "connect Gmail" opens that box straight away
   render();
   api("/api/languages").then(function (r) { S.languages = r.languages; }).catch(function () {})
     .then(pull).then(function () { render(); });

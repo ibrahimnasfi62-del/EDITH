@@ -28,6 +28,7 @@ CANVAS_W = BODY_W + 2 * SHOULDER + 2 * MARGIN   # 530
 PEEK_W, PEEK_H, PEEK_SH = 166, 11, 5                         # hover: the strip widens 16 px and grows 6 px (the original's hover affordance); a click opens the bar
 DOCK_REST_H, DOCK_OPEN_H = 94, 192                           # a running timer docked on the resting bar / opened on hover
 REC_W, REC_H, REC_SH = 352, 40, 13                           # recording a conversation: a slim pill that stays while the bar rests
+MUSIC_W, MUSIC_H = REC_W, 56                  # the small record player that stays on the resting bar while music plays
 CANVAS_H = BAR_H + 16                           # 101
 ORB = 18
 NAME = "EDITH"
@@ -72,11 +73,11 @@ def _bounce(p):
 def draw_copy(cv, card, hits):
     """Two small buttons at the right of the header, Copy and Wrong?: they take no extra height."""
     def pill(right, label, action):
-        tw, th = cv.measure(label, 11.5, FONT_SEMI, True)
+        tw, th = cv.measure(label, 12, FONT_SEMI, True)
         wd = tw + 18
         x, y = right - wd, BAND_H / 2.0 - 11
-        cv.fill_round_rect(x, y, wd, 22, 11, gfx.argb(255, 255, 255, 0.08))
-        cv.text(x + 9, y + 11 - th / 2.0, label, 11.5, gfx.argb(255, 255, 255, 0.8), FONT_SEMI, True)
+        quiet = label in ("Copy", "Wrong?", "Replace")      # words only: they wait there without asking to be looked at
+        cv.text(x + 9, y + 11 - th / 2.0, label, 12, gfx.argb(255, 255, 255, 0.5 if quiet else 0.9), FONT_SEMI, True)
         hits.append((x - 3, y - 6, wd + 6, 34, action))
         return x
 
@@ -84,6 +85,32 @@ def draw_copy(cv, card, hits):
     left = pill(left - 8, "Noted" if card.get("noted") else "Wrong?", "problem")
     if card.get("replace") or card.get("replaced"):
         pill(left - 8, card.get("replaced") or "Replace", "replace")
+
+
+def say_fit(cv, view):
+    """A message or an error: (width of the slim pill, the name's width, the text as it fits on one line)."""
+    text = " ".join((view.get("text") or "").split())
+    name = cv.text_width_spaced(NAME, 12, 1.8, bold=True)
+    dot = 20 if view.get("recording") else 0
+    room = BODY_W - 40 - 12 - name - dot
+    if cv.measure(text, 14, FONT)[0] > room:
+        while len(text) > 4 and cv.measure(text + "\u2026", 14, FONT)[0] > room:
+            text = text[:-1].rstrip()
+        text += "\u2026"
+    return int(round(max(270, min(BODY_W, name + 12 + cv.measure(text, 14, FONT)[0] + 40 + dot)))), name, text
+
+
+def draw_said(cv, left, pw, view, t):
+    """The name and the message on one line in the middle of the slim pill."""
+    _w, name, text = say_fit(cv, view)
+    tw, th = cv.measure(text or "Ag", 14, FONT)
+    fade = min(1.0, max(0.0, t - view.get("since", 0)) / 0.16)
+    if view.get("recording"):
+        draw_red_dot(cv, left + 16, 16.0, 3.5, t)
+    x = left + pw / 2.0 - (name + 12 + tw) / 2.0
+    draw_name(cv, x, 8.0, 12, 0.5 * fade, spacing=1.8)
+    col = ERROR_TEXT if view["mode"] == "error" else (255, 255, 255, 0.82)
+    cv.text(x + name + 12, 16.0 - th / 2.0, text, 14, _c(col[:3], col[3] * fade), FONT)
 
 
 def draw_live_wave(cv, cx, cy, view, t):
@@ -271,12 +298,20 @@ def draw_name(cv, x, y, size, alpha, right=False, spacing=2.4):
     cv.text_spaced(x - wd if right else x, y, NAME, size, gfx.argb(255, 255, 255, alpha), spacing, bold=True)
 
 
+def docked_size(dock, song):
+    """The resting bar while something stays on it (a timer, a record, or both): (width, height, shoulder)."""
+    if dock:
+        return float(BODY_W), float(DOCK_REST_H + (MUSIC_H if song else 0)), float(SHOULDER)
+    return float(MUSIC_W), float(MUSIC_H), float(REC_SH)
+
+
 def _paint(cv, view, t):
     """Draw one frame of the bar into canvas `cv` (logical units)."""
     cv.clear()
     mode = view["mode"]
     x0 = MARGIN
     compact = mode in ("listening", "transcribing", "thinking")
+    said = mode in ("message", "error")
     e = 1.0
     card = view.get("card") if mode == "card" else None
     bar_h = BAR_H
@@ -286,6 +321,9 @@ def _paint(cv, view, t):
     cv.new_path  # noqa
     if compact:   # NOTCH_COMPACT_BAND_WIDTH_PX 270, NOTCH_RECORDING_BAND_HEIGHT_PX 32, NOTCH_COMPACT_CORNER_RADIUS_PX 13
         px0, pw, ph_, psh = (CANVAS_W - (270 + 26)) / 2.0, 270, 32, 13
+    elif said:
+        pw, ph_, psh = say_fit(cv, view)[0], 32, 13
+        px0 = (CANVAS_W - (pw + 2 * psh)) / 2.0
     else:
         px0, pw, ph_, psh = x0, BODY_W, bar_h, SHOULDER
         e = view.get("hover", 0.0) if mode == "idle" else 1.0
@@ -300,13 +338,14 @@ def _paint(cv, view, t):
             px0 = (CANVAS_W - (pw + 2 * psh)) / 2.0
     dock = view.get("dock") if mode == "idle" else None
     rec = view.get("rec") if mode == "idle" and not view.get("drop") else None
+    song = view.get("music") if mode == "idle" and not view.get("drop") and not view.get("rec") else None
     if rec:
         dock, e = None, 1.0
         pw, ph_, psh = float(REC_W), float(REC_H), float(REC_SH)
         px0 = (CANVAS_W - (pw + 2 * psh)) / 2.0
-    if dock:
-        ee = 0.0
-        px0, pw, ph_, psh = x0, BODY_W, float(DOCK_REST_H), SHOULDER
+    if dock or song:
+        pw, ph_, psh = docked_size(dock, song)
+        px0 = (CANVAS_W - (pw + 2 * psh)) / 2.0
         e = 1.0
     sz = view.get("size")        # animated silhouette (open / close transitions): (width, height, shoulder)
     if sz:
@@ -314,10 +353,7 @@ def _paint(cv, view, t):
         px0 = (CANVAS_W - (pw + 2 * psh)) / 2.0
         view["_veil"] = (px0, pw, ph_, psh)
     only = view.get("_content_only")             # just what is on the card, for the picture reused while it opens
-    sh = cv.path_notch(px0, 3, pw, ph_, psh)
-    if not only and (e > 0.3 and (mode != "idle" or dock or rec)) or (sz and ph_ > 24):      # no shadow on the plain hover rectangle
-        draw_shadow(cv, sh)
-    cv.del_path(sh)
+    # no shadow under the bar: flat black against the top of the screen reads as part of the screen, not a thing lying on it
     body = cv.path_notch(px0, 0, pw, ph_, psh)
     bd = None if only else view.get("_backdrop")
     if bd is not None and (mode != "idle" or sz or dock):        # frosted desktop under the see-through parts
@@ -358,14 +394,26 @@ def _paint(cv, view, t):
         del hits[:]
         draw_recording(cv, (CANVAS_W - REC_W) / 2.0, REC_W, view, t, hits)
         return
-    if dock:
+    if dock or song:
         hits = view["_hits"]
         del hits[:]
-        c = dict(dock)
-        c["variant"] = 3
-        vo_agent.paint_card(cv, c, MARGIN + SHOULDER + 12, 6, hits)
+        if dock:
+            c = dict(dock)
+            c["variant"] = 3
+            vo_agent.paint_card(cv, c, MARGIN + SHOULDER + 12, 6, hits)
+        if song:                                  # the record that is on: under the timer, or on its own
+            import vo_player
+            if dock:
+                cv.fill_rect(MARGIN + SHOULDER + 12, DOCK_REST_H - 4, BODY_W - 24, 1, gfx.argb(255, 255, 255, 0.10))
+                vo_player.paint_dock(cv, song, MARGIN + SHOULDER + 12, DOCK_REST_H - 1, BODY_W - 24, hits)
+            else:
+                vo_player.paint_dock(cv, song, (CANVAS_W - MUSIC_W) / 2.0, 2, MUSIC_W, hits)
         return
     if mode == "idle":
+        return
+
+    if said:
+        draw_said(cv, px0 + psh, pw, view, t)
         return
 
     if compact:
@@ -377,13 +425,13 @@ def _paint(cv, view, t):
             mid = px0 + psh + pw / 2.0
             label = view.get("status") or ""
             if label:
-                if cv.measure(label, 12.5, FONT_SEMI, True)[0] > 200:
-                    while len(label) > 4 and cv.measure(label + "\u2026", 12.5, FONT_SEMI, True)[0] > 200:
+                if cv.measure(label, 12, FONT_SEMI, True)[0] > 200:
+                    while len(label) > 4 and cv.measure(label + "\u2026", 12, FONT_SEMI, True)[0] > 200:
                         label = label[:-1].rstrip()
                     label += "\u2026"
-                tw, th = cv.measure(label, 12.5, FONT_SEMI, True)
+                tw, th = cv.measure(label, 12, FONT_SEMI, True)
                 left = mid - (tw + 32) / 2.0
-                cv.text(left + 32, 16.0 - th / 2.0, label, 12.5, gfx.argb(255, 255, 255, 0.85), FONT_SEMI, True)
+                cv.text(left + 32, 16.0 - th / 2.0, label, 12, gfx.argb(255, 255, 255, 0.7), FONT_SEMI, True)
                 mid = left + 11
             draw_left_indicator(cv, mid, 16.0, "loading", view, t)
         return
@@ -405,7 +453,7 @@ def _paint(cv, view, t):
         draw_red_dot(cv, ORB_CX + 8, ORB_CY - 6, 3.5, t)
 
     if not (card and view.get("text")):
-        draw_name(cv, ORB_CX + 22, BAND_H / 2.0 - 8, 12, 0.78)
+        draw_name(cv, ORB_CX + 22, BAND_H / 2.0 - 8, 12, 0.55)
 
     cx_mid = MARGIN + SHOULDER + BODY_W / 2.0
     if mode == "listening":
@@ -451,7 +499,7 @@ def _paint(cv, view, t):
             while len(q) > 4 and cv.measure(q + "\u2026", 14, FONT)[0] > room:
                 q = q[:-1].rstrip()
             q += "\u2026"
-        cv.text(ORB_CX + 22, BAND_H / 2.0 - 9, q, 14, _c(TEXT_COLOR[:3], 0.85), FONT)
+        cv.text(ORB_CX + 22, BAND_H / 2.0 - 9, q, 14, _c(TEXT_COLOR[:3], 0.6), FONT)
         vo_agent.paint_card(cv, card, MARGIN + SHOULDER + 12, BAND_H + 6, hits)
         if card.get("kind") == "answer" and card.get("text") and not card.get("streaming"):
             draw_copy(cv, card, hits)
@@ -576,11 +624,14 @@ class BarWindow:
             bar_h = BAND_H + 6 + vo_agent.card_height(self._cv, card) + vo_agent.card_gap(card)
         if mode in ("listening", "transcribing", "thinking"):
             key, tgt = ("compact",), (270.0, 32.0, 13.0)
+        elif mode in ("message", "error"):
+            pw = say_fit(self._cv, view)[0]
+            key, tgt = ("say", pw), (float(pw), 32.0, 13.0)
         elif mode == "idle" and view.get("rec") and not view.get("drop"):
             key, tgt = ("rec",), (float(REC_W), float(REC_H), float(REC_SH))
-        elif mode == "idle" and view.get("dock"):
-            tgt = (float(BODY_W), float(DOCK_REST_H), float(SHOULDER))
-            key = ("idle", True)
+        elif mode == "idle" and (view.get("dock") or view.get("music")) and not view.get("drop"):
+            tgt = docked_size(view.get("dock"), view.get("music"))
+            key = ("idle", "dock", tgt[0], tgt[1])
         elif mode == "idle":
             e = view.get("hover", 0.0)
             ee = e * e * (3 - 2 * e)
@@ -641,14 +692,14 @@ class BarWindow:
                 need = max(need, int(BAND_H + 6 + vo_recap.full_height(self._cv, view["card"]) + vo_agent.card_gap(view["card"]) + 16))
             elif view["card"].get("streaming"):            # typing: the surface is made big enough once, so it isn't rebuilt every time a line is added
                 need = max(need, int(BAND_H + 6 + 18 + 22 * vo_cards_max_lines() + 14 + (46 if view["card"].get("buttons") else 0) + vo_agent.card_gap(view["card"]) + 16))
-        if view["mode"] == "idle" and view.get("dock") and not view.get("rec"):
-            need = DOCK_REST_H + 16
+        if view["mode"] == "idle" and (view.get("dock") or view.get("music")) and not view.get("rec"):
+            need = int(docked_size(view.get("dock"), view.get("music"))[1]) + 16
         size, cf = self._animate(view, t)
         if size and not self._grow and view["mode"] == "idle" and getattr(self, "_lastview", None):
             view = dict(self._lastview)                  # closing: keep drawing what was on screen and fade it out
             cf = max(0.0, 1.0 - self._p / 0.55)
             need = CANVAS_H
-        elif view["mode"] != "idle" or view.get("rec"):
+        elif view["mode"] != "idle" or view.get("rec") or view.get("dock") or view.get("music"):
             self._lastview = view
         if size:
             view["size"], view["cfade"] = size, cf
@@ -670,7 +721,16 @@ class BarWindow:
             if t - getattr(self, "_rec_drawn", 0.0) < 0.05:
                 return                                   # 20 pictures a second are plenty for the small wave, for as long as the talk lasts
             self._rec_drawn = t
-        resting = view["mode"] == "idle" and not view.get("rec") and not view.get("dock") and not size and not view.get("hover", 0.0) and not view.get("drop")
+        song = view.get("music") if view["mode"] == "idle" else None
+        if view["mode"] == "card" and view.get("card") and view["card"].get("kind") == "music":
+            import vo_music
+            song = vo_music.now()
+        if song and not size and not view.get("drop"):
+            import vo_player
+            if t - getattr(self, "_spun", 0.0) < (0.2 if song["paused"] and not vo_player.busy(song) else 0.031):
+                return                                   # 30 pictures a second turn the record smoothly; a paused one hardly needs any
+            self._spun = t
+        resting = view["mode"] == "idle" and not view.get("rec") and not view.get("dock") and not view.get("music") and not size and not view.get("hover", 0.0) and not view.get("drop")
         if resting and getattr(self, "_rest_drawn", None) == self._ch:
             return                                       # the thin resting strip hasn't changed: don't repaint and recomposite it 60 times a second
         self._rest_drawn = self._ch if resting else None

@@ -51,6 +51,10 @@ _sig("GdipGraphicsClear", [c_void_p, c_uint])
 _sig("GdipResetWorldTransform", [c_void_p])
 _sig("GdipScaleWorldTransform", [c_void_p, c_float, c_float, c_int])
 _sig("GdipTranslateWorldTransform", [c_void_p, c_float, c_float, c_int])
+_sig("GdipRotateWorldTransform", [c_void_p, c_float, c_int])
+_sig("GdipSaveGraphics", [c_void_p, P(c_uint)])
+_sig("GdipRestoreGraphics", [c_void_p, c_uint])
+_sig("GdipFillPolygon", [c_void_p, c_void_p, P(PointF), c_int, c_int])
 _sig("GdipCreatePath", [c_int, P(c_void_p)])
 _sig("GdipDeletePath", [c_void_p])
 _sig("GdipClonePath", [c_void_p, c_void_p])
@@ -268,6 +272,23 @@ class Canvas:
         gp.GdipCreateSolidFill(color, ctypes.byref(b))
         gp.GdipFillPath(self.g, b, path)
         gp.GdipDeleteBrush(b)
+
+    def fill_polygon(self, points, color):
+        b = c_void_p()
+        gp.GdipCreateSolidFill(color, ctypes.byref(b))
+        gp.GdipFillPolygon(self.g, b, (PointF * len(points))(*[PointF(x, y) for x, y in points]), len(points), 0)
+        gp.GdipDeleteBrush(b)
+
+    def turn(self, angle, cx, cy):
+        """Everything drawn until turn_back() is rotated by `angle` degrees round (cx, cy)."""
+        self._turned = c_uint()
+        gp.GdipSaveGraphics(self.g, ctypes.byref(self._turned))
+        gp.GdipTranslateWorldTransform(self.g, cx, cy, 0)
+        gp.GdipRotateWorldTransform(self.g, angle, 0)
+        gp.GdipTranslateWorldTransform(self.g, -cx, -cy, 0)
+
+    def turn_back(self):
+        gp.GdipRestoreGraphics(self.g, self._turned)
 
     def fill_ellipse(self, x, y, w, h, color):
         b = c_void_p()

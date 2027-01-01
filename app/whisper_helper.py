@@ -140,8 +140,17 @@ def _setting(key, default):
         return default
 
 
+MEETING_MODEL = "large-v3"           # hears dialects best: used while a recording runs, when it is on this PC
+RECORDING = [False]
+BIG_FAILED = [False]                 # it didn't fit on the graphics card: don't try again until the next start
+
+
 def _model_name():
-    """"small" (fast) or "medium" (more accurate, about 3x slower), if that model is on this PC."""
+    """"small" (fast) or "medium" (more accurate, about 3x slower), if that model is on this PC. A recording gets the
+    large one, on the graphics card only: on the processor it can't keep up with people talking."""
+    if (RECORDING[0] and not BIG_FAILED[0] and _wanted_device() == "cuda"
+            and os.path.isfile(os.path.join(HERE, "models", MEETING_MODEL, "model.bin"))):
+        return MEETING_MODEL
     name = _setting("speechModel", "small")
     return name if os.path.isfile(os.path.join(HERE, "models", name, "model.bin")) else "small"
 
@@ -186,7 +195,15 @@ def load():
         if device == "cuda":
             os.makedirs(os.path.dirname(GPU_MARK), exist_ok=True)
             open(GPU_MARK, "w").close()
-        model = _open(name, device)
+        try:
+            model = _open(name, device)
+        except Exception:
+            if name != MEETING_MODEL:
+                raise
+            BIG_FAILED[0] = True                        # other programs hold too much of the card: the usual model still fits
+            gc.collect()
+            name = _model_name()
+            model = _open(name, device)
         if device == "cuda":
             os.remove(GPU_MARK)
     except Exception as exc:
@@ -194,11 +211,13 @@ def load():
             raise
         why = "the graphics card failed: %s" % " ".join(str(exc).split())[:160]
         GPU_BROKEN[0], device = True, "cpu"
+        name = _model_name()                            # never the large one on the processor
         model = _open(name, device)
     LOADED[0], DEVICE[0] = name, device
     if device == "cpu" and not why:
         why = ("no NVIDIA libraries" if not HAS_GPU_LIBS else "it failed last time" if GPU_BROKEN[0] else "turned off in Settings")
     say(("DEVICE %s %s" % (device, why)).strip())
+    say("MODEL " + name)
 
 
 _VOCAB = {"key": None, "prompt": None}
@@ -228,8 +247,32 @@ BASE_PROMPT = ("Technical vocabulary: Arduino, ESP32, Raspberry Pi, NEMA 17, ste
 WORDS = [""]                                                 # what is likely to be said just now, from the bar: printing words while a print is on show
 
 
+SWAP = threading.Lock()
+
+
+def swap():
+    """Into or out of a recording: the other model is loaded beside the one at work, which goes on listening meanwhile."""
+    global model
+    with SWAP:
+        name = _model_name()
+        if model is None or name == LOADED[0] or DEVICE[0] != "cuda" or _wanted_device() != "cuda":
+            return
+        try:
+            new = _open(name, "cuda")
+        except Exception:
+            if name == MEETING_MODEL:
+                BIG_FAILED[0] = True                    # other programs hold too much of the card: the usual model carries on
+            return
+        with BUSY:
+            model, LOADED[0] = new, name
+        gc.collect()
+    say("MODEL " + name)
+
+
 def refresh():
     """Load the other model if you changed it: done while you are still talking, so the answer is not held up."""
+    if SWAP.locked():                                   # one is on its way; the one in memory answers until then
+        return
     with BUSY:
         if model is None or _model_name() != LOADED[0] or _wanted_device() != DEVICE[0]:
             load()
@@ -239,6 +282,21 @@ def _language():
     """'en' by default (faster and more accurate than auto-detect). Chosen in the control app; None means detect it."""
     lang = _setting("speechLanguage", "en")
     return None if lang == "auto" else lang
+
+
+MEETING = ("en", "ar")               # a recording listens for these besides your chosen language: meetings switch between them
+TOO_SHORT = 2 * RATE                 # under two seconds there is too little to tell the language from
+
+
+def _meeting_language(audio, before):
+    """Which language is this piece of a meeting in? Arabic of any dialect counts as Arabic. None: let Whisper pick from all of them."""
+    chosen = _language()
+    if chosen is None:
+        return None
+    if before and audio.size < TOO_SHORT:
+        return before
+    odds = dict(model.detect_language(audio)[2])
+    return max(dict.fromkeys((chosen,) + MEETING), key=lambda code: odds.get(code, 0.0))
 
 
 def transcribe(audio):
@@ -279,6 +337,7 @@ class Wake:
     def __init__(self):
         self.mic, self.paused, self.until = None, False, 0.0      # until: she has been called and is waiting for what you want
         self.wake, self.notes = False, False                      # why the microphone is open: her name, class notes
+        self.said_in = None                                       # the language of the last thing heard in a recording
         self.heard = queue.Queue()
         self.cutter = vo_wake.Cutter()
         threading.Thread(target=self._run, daemon=True).start()
@@ -307,12 +366,15 @@ class Wake:
                 self.until = 0.0
                 self.cutter.reset()
             elif what == "NOTES ON":
-                self.notes = True
+                self.notes, self.said_in = True, None
+                RECORDING[0] = True
+                threading.Thread(target=swap, daemon=True).start()
                 self.cutter.far(True)
                 try:
                     self._follow()
                 except OSError as exc:
-                    self.notes = False
+                    self.notes = RECORDING[0] = False
+                    threading.Thread(target=swap, daemon=True).start()
                     self.cutter.far(False)
                     say("NOTESFAIL %s" % exc)
             elif what == "NOTES OFF":
@@ -337,6 +399,8 @@ class Wake:
                     self.cutter.far(False)
                     self._follow()
                     say("NOTESDONE")
+                    RECORDING[0] = False
+                    threading.Thread(target=swap, daemon=True).start()        # back to the usual model
                     continue
                 if self.paused or self.mic is None:
                     said = self.cutter.said
@@ -358,16 +422,22 @@ class Wake:
                 say("ERROR wake: %s" % type(exc).__name__)
 
     def _understand(self, audio):
-        if model is None:
-            return
         lang = _language()
-        if self.notes and not self.until:                         # someone on the other side of the table: bring them up to a normal loudness
+        meeting = self.notes and not self.until
+        if meeting:                                               # someone on the other side of the table: bring them up to a normal loudness
             audio = audio * min(8.0, 0.5 / max(0.02, float(np.abs(audio).max())))
-        hint = "The assistant is called Edith." if lang in (None, "en") else None        # her name, for the spelling; not the call itself, or Whisper leaves it out
         with BUSY:
+            if model is None:
+                return
+            if meeting:
+                lang = self.said_in = _meeting_language(audio, self.said_in)
+            hint = "The assistant is called Edith." if lang in (None, "en") else None    # her name, for the spelling; not the call itself, or Whisper leaves it out
+            if self.notes:
+                hint = _VOCAB["prompt"] if lang in (None, "en") else None                # an English word list would pull Arabic into English
             segs, info = model.transcribe(audio, beam_size=5 if self.until or self.notes else 1, language=lang, vad_filter=True,
-                                          condition_on_previous_text=False, initial_prompt=_VOCAB["prompt"] if self.notes else hint)
-            text = " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6 and not (self.notes and s.avg_logprob < -1.1)).strip()
+                                          condition_on_previous_text=False, initial_prompt=hint)
+            unsure = -1.4 if info.language == "ar" else -1.1      # dialects score lower even when they are heard right
+            text = " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6 and not (self.notes and s.avg_logprob < unsure)).strip()
         if (self.paused or self.mic is None) and not self.notes:
             return
         if self.until:                                            # this is what you wanted

@@ -9,15 +9,18 @@ import mimetypes
 import os
 import secrets
 import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import vo_bench
 import vo_claude
+import vo_past
 import vo_connect
 import vo_daily
 import vo_style
 import vo_lang
+import vo_myapps
 import vo_store
 import vo_user
 import vo_web
@@ -178,6 +181,8 @@ class DashboardServer:
                                                 "todo": [{"id": i["id"], "text": i["text"]} for i in vo_bench.load_todo() if not i.get("done")]})
                     if path == "/api/connections":
                         return self._send(200, vo_connect.status())
+                    if path == "/api/claude-apps":
+                        return self._send(200, vo_myapps.state())
                     if path == "/api/status":
                         st = dict(srv.status_fn())
                         st["nav"] = {"seq": srv.nav_seq, "page": srv.nav_page}
@@ -210,7 +215,10 @@ class DashboardServer:
                     if not self._api_ok():
                         return
                     entry_id = u.path.rsplit("/", 1)[-1]
+                    entry = next((i for i in srv.store.history() if i.get("id") == entry_id), None)
                     ok = srv.store.delete_entry(entry_id)
+                    if ok and entry:
+                        vo_past.forget(srv.store.dir, entry)
                     return self._send(200 if ok else 404, {"deleted": ok})
                 self._send(404, {"error": "not found"})
 
@@ -257,11 +265,22 @@ class DashboardServer:
                         return
                     d = vo_user.update_profile(self._json_body())
                     return self._send(200, {k: d[k] for k in ("dictionary", "replacements", "polish", "styles", "name", "memories")})
+                if u.path == "/api/claude-apps":
+                    if not self._api_ok():
+                        return
+                    return self._send(200, vo_myapps.set_on(bool(self._json_body().get("on"))))
                 if u.path.startswith("/api/connections/"):
                     if not self._api_ok():
                         return
                     parts = u.path.split("/")
                     app_id, verb = (parts[3] if len(parts) > 3 else ""), (parts[4] if len(parts) > 4 else "save")
+                    if app_id == "identify":                  # something pasted: which app is it for?
+                        return self._send(200, vo_connect.identify(self._json_body().get("text")))
+                    if verb == "open":                        # a step's page, in your own browser, where you're signed in
+                        url = vo_connect.link(app_id, self._json_body().get("step"))
+                        if url:
+                            webbrowser.open(url)
+                        return self._send(200, {"ok": bool(url)})
                     if verb == "test":
                         ok, msg = vo_connect.retest(app_id)
                     elif verb == "save":

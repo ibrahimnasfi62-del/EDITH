@@ -23,66 +23,166 @@ from ctypes import wintypes as wt
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.join(HERE, "data", "connections.json")
 LOCK = threading.Lock()
 TIMEOUT = 15
 
 # id -> definition. Fields: (key, label, secret, placeholder)
+# Slack's own "make an app from this description" address: the bot and what it may do are filled in
+_SLACK_NEW = "https://api.slack.com/apps?new_app=1&manifest_json=" + urllib.parse.quote(json.dumps(
+    {"display_information": {"name": "EDITH"}, "features": {"bot_user": {"display_name": "EDITH"}},
+     "oauth_config": {"scopes": {"bot": ["channels:read", "channels:history", "chat:write", "users:read"]}}}, separators=(",", ":")), safe="")
 APPS = {
     "gmail": {"name": "Gmail", "kind": "Email", "color": "#d93025",
-              "how": ["Turn on 2-Step Verification for your Google account.",
-                      "Open myaccount.google.com/apppasswords and create an app password named EDITH.",
-                      "Paste your Gmail address and the 16-letter app password here."],
+              "how": [("Turn on 2-Step Verification, if it isn't on yet.", "https://myaccount.google.com/signinoptions/two-step-verification"),
+                      ("Make an app password called EDITH and copy it.", "https://myaccount.google.com/apppasswords"),
+                      "Type your Gmail address, then paste the password."],
               "fields": [("address", "Gmail address", False, "you@gmail.com"), ("password", "App password", True, "16 letters, no spaces needed"),
                         ("name", "Your name (optional, signs your emails)", False, "Alex")],
               "try": ["Check my email", "Write an email to Sarah about lunch"]},
     "imap": {"name": "Other email", "kind": "Email (Yahoo, iCloud, work)", "color": "#5b6b8c",
-             "how": ["Use an app-specific password if your provider offers one (Yahoo, iCloud do).",
-                     "Look up your provider's IMAP and SMTP server names, for example imap.mail.yahoo.com."],
+             "how": [("Yahoo: make an app password and copy it.", "https://login.yahoo.com/account/security"),
+                     ("iCloud: make an app-specific password and copy it.", "https://account.apple.com"),
+                     "Type your address and the password. EDITH knows the server names for most providers."],
              "fields": [("address", "Email address", False, "you@example.com"), ("password", "Password or app password", True, ""),
                         ("imap_host", "IMAP server", False, "imap.mail.yahoo.com"), ("smtp_host", "SMTP server", False, "smtp.mail.yahoo.com"),
                         ("name", "Your name (optional, signs your emails)", False, "Alex")],
              "try": ["Check my email"]},
     "gcal": {"name": "Google Calendar", "kind": "Calendar (read only)", "color": "#1a73e8",
-             "how": ["Open Google Calendar on the web, then Settings.",
-                     "Pick your calendar, scroll to Integrate calendar and copy the Secret address in iCal format.",
+             "how": [("Open Calendar settings and click your calendar on the left.", "https://calendar.google.com/calendar/u/0/r/settings"),
+                     "Scroll to Integrate calendar and copy the Secret address in iCal format.",
                      "Paste it here. Treat it like a password: anyone with it can read your calendar."],
              "fields": [("url", "Secret iCal address", True, "https://calendar.google.com/calendar/ical/.../basic.ics")],
              "try": ["What's on my calendar today?", "What do I have tomorrow?"]},
     "gdrive": {"name": "Google Drive", "kind": "Files (read only)", "color": "#1a73e8",
-               "how": ["Free: open console.cloud.google.com, make a project (no billing or card is asked), then APIs & Services > Library > turn on Google Drive API.",
-                       "APIs & Services > OAuth consent screen: User type External, fill the app name and your email, then add your own Gmail as a Test user.",
-                       "APIs & Services > Credentials > Create credentials > OAuth client ID > Desktop app. Copy the Client ID and Client secret here.",
-                       "Press Connect: your browser opens Google's own sign-in. Sign in and press Allow (read-only). Then ask: find my report in my Drive."],
+               "how": [("Make a free project. No card is asked.", "https://console.cloud.google.com/projectcreate"),
+                       ("Turn on the Google Drive API.", "https://console.cloud.google.com/apis/library/drive.googleapis.com"),
+                       ("Consent screen: choose External, then add your own Gmail as a test user.", "https://console.cloud.google.com/apis/credentials/consent"),
+                       ("Create an OAuth client ID of type Desktop app, then press Download JSON.", "https://console.cloud.google.com/apis/credentials/oauthclient"),
+                       "Choose that file below and press Connect. Sign in with Google and press Allow (read only)."],
                "fields": [("client_id", "Client ID", False, "123...apps.googleusercontent.com"), ("client_secret", "Client secret", True, "GOCSPX-...")],
                "try": ["Find the Atlas report in my Google Drive", "Search my Drive for invoices from last month"]},
     "slack": {"name": "Slack", "kind": "Chat", "color": "#611f69",
-              "how": ["Go to api.slack.com/apps, create an app for your workspace and add the scopes channels:read, channels:history, chat:write, users:read.",
-                      "Install it to the workspace and copy the Bot User OAuth Token (starts with xoxb-).",
-                      "Invite the bot to a channel with /invite @YourApp."],
+              "how": [("Create the app. The name and permissions are already filled in.", _SLACK_NEW),
+                      "Press Install to Workspace, then copy the Bot User OAuth Token (starts with xoxb-).",
+                      "Paste it here. In Slack, type /invite @EDITH in a channel."],
               "fields": [("token", "Slack token", True, "xoxb-..."), ("channel", "Default channel", False, "general")],
               "try": ["What's new on Slack?", "Post to Slack that I'm running late"]},
     "discord": {"name": "Discord", "kind": "Chat (post to one channel)", "color": "#5865f2",
-                "how": ["In Discord, right-click a channel you manage > Edit Channel > Integrations > Webhooks > New Webhook.",
-                        "Press Copy Webhook URL and paste it here. Treat it like a password: anyone with it can post in that channel.",
+                "how": ["In Discord, right-click a channel you manage, then Edit Channel, Integrations, Webhooks, New Webhook.",
+                        "Press Copy Webhook URL and paste it here. Anyone with it can post in that channel.",
                         "Then say: post on Discord that I'm running late. Nothing is posted until you press Send."],
                 "fields": [("webhook", "Webhook URL", True, "https://discord.com/api/webhooks/...")],
                 "try": ["Post on Discord that I'm running late"]},
     "jira": {"name": "Jira", "kind": "Tasks", "color": "#0052cc",
-             "how": ["Create an API token at id.atlassian.com/manage-profile/security/api-tokens.",
-                     "Enter your site (for example yourteam.atlassian.net), your Atlassian email and the token."],
+             "how": [("Create an API token and copy it.", "https://id.atlassian.com/manage-profile/security/api-tokens"),
+                     "Type your site and Atlassian email, then paste the token."],
              "fields": [("site", "Jira site", False, "yourteam.atlassian.net"), ("email", "Atlassian email", False, "you@company.com"),
                         ("token", "API token", True, "")],
              "try": ["Show my Jira issues"]},
     "github": {"name": "GitHub", "kind": "Code", "color": "#24292f",
-               "how": ["Open github.com/settings/tokens and create a fine-grained or classic token with read access to issues and pull requests.",
+               "how": [("Open the token page. Read access to issues and pull requests is already filled in.", "https://github.com/settings/personal-access-tokens/new?name=EDITH&description=Read+my+issues+and+pull+requests&issues=read&pull_requests=read"),
+                       "Choose All repositories, press Generate token and copy it.",
                        "Paste it here."],
                "fields": [("token", "Personal access token", True, "ghp_... or github_pat_...")],
                "try": ["Show my GitHub issues"]},
+
 }
 SOON = [("Notion", "Notes"), ("Spotify", "Music"), ("Linear", "Tasks"), ("Outlook", "Email (needs Microsoft sign-in)")]
 KNOWN_HOSTS = {"gmail": ("imap.gmail.com", "smtp.gmail.com")}
+OPTIONAL = {"gmail": ("name",), "imap": ("name", "imap_host", "smtp_host"), "slack": ("channel",)}     # what may be left empty
+# the server names for the usual providers, so nobody has to look them up
+PROVIDERS = {"gmail.com": ("imap.gmail.com", "smtp.gmail.com"), "googlemail.com": ("imap.gmail.com", "smtp.gmail.com"),
+             "icloud.com": ("imap.mail.me.com", "smtp.mail.me.com"), "me.com": ("imap.mail.me.com", "smtp.mail.me.com"), "mac.com": ("imap.mail.me.com", "smtp.mail.me.com"),
+             "yahoo.com": ("imap.mail.yahoo.com", "smtp.mail.yahoo.com"), "yahoo.ca": ("imap.mail.yahoo.com", "smtp.mail.yahoo.com"),
+             "ymail.com": ("imap.mail.yahoo.com", "smtp.mail.yahoo.com"), "aol.com": ("imap.aol.com", "smtp.aol.com"), "zoho.com": ("imap.zoho.com", "smtp.zoho.com"),
+             "gmx.com": ("imap.gmx.com", "mail.gmx.com"), "fastmail.com": ("imap.fastmail.com", "smtp.fastmail.com")}
+MICROSOFT = ("outlook.com", "hotmail.com", "live.com", "msn.com")
+
+
+def link(app_id, step):
+    """The page a step of the instructions opens, or None. Only these addresses, never one from the window."""
+    try:
+        one = APPS[app_id]["how"][int(step)]
+    except (KeyError, IndexError, ValueError, TypeError):
+        return None
+    return one[1] if isinstance(one, tuple) and int(step) >= 0 else None
+
+
+def identify(text):
+    """Something pasted: which app is it for? -> {"app": id or None, "fields": {..}, "ready": enough to connect, "message": str}"""
+    t = str(text or "").strip().strip("\"'<>").strip()
+
+    def found(app, fields, message=""):
+        need = [k for k, _l, _s, _p in APPS[app]["fields"] if k not in OPTIONAL.get(app, ())]
+        return {"app": app, "fields": fields, "ready": all(fields.get(k) for k in need), "message": message}
+
+    def no(message):
+        return {"app": None, "fields": {}, "ready": False, "message": message}
+
+    if not t:
+        return no("Paste a link, a code or an email address.")
+    if t.startswith("{"):                                        # the file Google gives you for Drive
+        try:
+            d = json.loads(t)
+            d = d.get("installed") or d.get("web") or {}
+            if d.get("client_id") and d.get("client_secret"):
+                return found("gdrive", {"client_id": str(d["client_id"]), "client_secret": str(d["client_secret"])})
+        except (ValueError, AttributeError):
+            pass
+        return no("That file has no Client ID in it. Download the JSON of a Desktop app client.")
+    if _DISCORD_HOOK.match(t):
+        return found("discord", {"webhook": t})
+    if re.match(r"xoxb-[\w-]+$", t):
+        return found("slack", {"token": t})
+    if re.match(r"xox[pae]-", t):
+        return no("That's a different Slack token. Copy the Bot User OAuth Token, which starts with xoxb-.")
+    if re.match(r"(?:ghp_|github_pat_)\w+$", t):
+        return found("github", {"token": t})
+    if re.match(r"(?i)(?:https?|webcal)://\S+$", t):
+        url = re.sub(r"(?i)^webcal://", "https://", t)
+        if "/calendar/embed" in url or "/public/" in url:
+            return no("That's your calendar's public address. Copy the Secret address in iCal format instead.")
+        if url.split("?")[0].lower().endswith(".ics"):
+            return found("gcal", {"url": url})
+        site = re.match(r"(?i)https?://([\w-]+\.atlassian\.net)", url)
+        if site:
+            return found("jira", {"site": site.group(1)})
+    if re.match(r"(?i)[\w-]+\.atlassian\.net/?$", t):
+        return found("jira", {"site": t.rstrip("/")})
+    if t.startswith("ATATT"):
+        return found("jira", {"token": t}, "Now add your Jira site and email.")
+    if t.endswith(".apps.googleusercontent.com"):
+        return found("gdrive", {"client_id": t}, "Now add the client secret.")
+    if t.startswith("GOCSPX-"):
+        return found("gdrive", {"client_secret": t}, "Now add the client ID.")
+    if re.match(r"[a-z]{4}(?: ?[a-z]{4}){3}$", t):
+        return found("gmail", {"password": t}, "Now type your Gmail address.")
+    m = re.match(r"[^@\s]+@([\w-]+(?:\.[\w-]+)+)$", t)
+    if m:
+        domain = m.group(1).lower()
+        if domain in MICROSOFT:
+            return no("Outlook and Hotmail need Microsoft sign-in, which EDITH can't do yet.")
+        return found("gmail" if domain in ("gmail.com", "googlemail.com") else "imap", {"address": t}, "Now add the app password.")
+    return no("I don't recognise that. Press Connect on the app below and paste it there.")
+
+
+_WANTS = re.compile(r"^\s*(?:(?:hey|ok|okay)\s+edith\b[\s,.!]*)?(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:connect|link|set\s*up|sign\s+(?:me\s+)?in(?:to|\s+to)|log\s+in(?:to|\s+to))"
+                    r"\s+(?:to\s+)?(?:(?:my|the|our|an?)\s+)?(?P<app>[\w -]+?)(?:\s+(?:account|app))?(?:\s+(?:to|with)\s+edith)?(?:\s+please)?[\s.!?]*$", re.I)
+_SPOKEN = {"gmail": ("gmail", "g mail", "google mail", "email", "e-mail", "mail"), "imap": ("yahoo", "yahoo mail", "icloud", "icloud mail", "other email"),
+           "gcal": ("google calendar", "calendar"), "gdrive": ("google drive", "drive"), "slack": ("slack",), "discord": ("discord",), "jira": ("jira",),
+           "github": ("github", "git hub"), "": ("apps", "app", "accounts", "account")}
+
+
+def wants(question):
+    """"Connect my calendar" -> "gcal"; "connect an app" -> ""; anything else -> None."""
+    m = _WANTS.match(question or "")
+    if not m:
+        return None
+    said = " ".join(m.group("app").lower().split())
+    return next((app for app, names in _SPOKEN.items() if said in names), None)
 
 
 # ---------------------------------------------------------------- encrypted storage (Windows DPAPI) ---
@@ -145,8 +245,10 @@ def status():
         if rec:
             for key, _label, secret, _ph in a["fields"]:
                 vals[key] = "" if secret else rec.get("fields", {}).get(key, "")
-        out.append({"id": aid, "name": a["name"], "kind": a["kind"], "color": a["color"], "how": a["how"], "try": a["try"],
-                    "fields": [{"key": k, "label": l, "secret": s, "placeholder": p} for k, l, s, p in a["fields"]],
+        steps = [{"text": one[0], "link": True} if isinstance(one, tuple) else {"text": one, "link": False} for one in a["how"]]
+        out.append({"id": aid, "name": a["name"], "kind": a["kind"], "color": a["color"], "how": steps, "try": a["try"],
+                    "fields": [{"key": k, "label": l, "secret": s, "placeholder": p, "optional": k in OPTIONAL.get(aid, ())} for k, l, s, p in a["fields"]],
+                    "start": a.get("start"),
                     "connected": bool(rec), "values": vals, "saved": rec.get("saved") if rec else None,
                     "verified": rec.get("verified") if rec else None})
     return {"apps": out, "soon": [{"name": n, "kind": k} for n, k in SOON]}
@@ -159,15 +261,26 @@ def connect(app_id, fields):
         return False, "Unknown app"
     old = get(app_id) or {}
     clean = {}
+    if app_id == "imap":                                       # fill in the server names from the address
+        fields = dict(fields)
+        domain = str(fields.get("address", "")).strip().rpartition("@")[2].lower()
+        if domain in MICROSOFT:
+            return False, "Outlook and Hotmail need Microsoft sign-in, which EDITH can't do yet."
+        for key, host in zip(("imap_host", "smtp_host"), PROVIDERS.get(domain, ("", ""))):
+            fields[key] = str(fields.get(key, "")).strip() or host
+        if fields.get("address") and not (fields["imap_host"] and fields["smtp_host"]):
+            return False, "I don't know the server names for that address. Open More options and type them."
     for key, label, secret, _ph in a["fields"]:
         v = str(fields.get(key, "")).strip()
         if secret and not v:
             v = old.get("fields", {}).get(key, "")       # left blank while editing: keep the saved secret
-        if not v and not (app_id == "slack" and key == "channel") and key != "name":
+        if not v and key not in OPTIONAL.get(app_id, ()):
             return False, "%s is required" % label
         clean[key] = v.replace(" ", "") if (secret and app_id in ("gmail",)) else v
     ok, msg = _test(app_id, clean)
     if not ok:
+        if app_id == "gmail" and not re.match(r"[A-Za-z]{16}$", clean["password"]):
+            return False, "That isn't an app password (16 letters). Your normal Gmail password won't work."
         return False, msg
     with LOCK:
         d = _load()
