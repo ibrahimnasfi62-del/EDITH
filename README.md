@@ -29,7 +29,6 @@ An early personal project, shared so you can try it. The names and places in the
 
 | Also say | What happens |
 | --- | --- |
-| "Look at my classroom" | Reads what is due off the Google Classroom page you have open |
 | "What did you tell me about servos last month?" | Looks through your old chats |
 | "Connect my Gmail" | Gmail and Drive can also be read through the connectors on your Claude account |
 | "What can you do?" | The list of features |
@@ -55,8 +54,7 @@ Most of the new things need Claude. **[See every command and feature](FEATURES.m
 ## Your files
 
 <table>
-<tr><td width="50%" valign="top"><img src="media/find.webp" alt="Find a file"><br><b>Find a file</b><br>Describe it and it finds it.</td><td width="50%" valign="top"><img src="media/organise.webp" alt="Put it away"><br><b>Put it away</b><br>It suggests a name and folder, and moves it only if you say so.</td></tr>
-<tr><td width="50%" valign="top"><img src="media/pdf.webp" alt="Summarise"><br><b>Summarise</b><br>Drop a PDF or other file on the bar.</td><td width="50%" valign="top"><img src="media/notes.webp" alt="Class notes"><br><b>Class notes</b><br>Say "start recording" and get a summary after. Ask people before you record them.</td></tr>
+<tr><td width="33%" valign="top"><img src="media/find.webp" alt="Find a file"><br><b>Find a file</b><br>Describe it and it finds it.</td><td width="33%" valign="top"><img src="media/organise.webp" alt="Put it away"><br><b>Put it away</b><br>It suggests a name and folder, and moves it only if you say so.</td><td width="33%" valign="top"><img src="media/pdf.webp" alt="Summarise"><br><b>Summarise</b><br>Drop a PDF or other file on the bar.</td></tr>
 </table>
 
 ## 3D and making things
@@ -114,7 +112,7 @@ To remove it: Windows Settings > Apps > EDITH.
 - Speech is turned into text **on your PC**.
 - With Claude, what you ask, and what you give it to read, goes to Anthropic. With the free AI, the answering happens on your PC.
 - Web searches and map, weather and stock look-ups go to those services. Song suggestions send artist names to Deezer, and part look-ups go to jlcsearch and EasyEDA.
-- "Look at my classroom" and part questions send a picture of that window to Claude, only when you ask.
+- Part questions send a picture of that window to Claude, only when you ask.
 - Email is only sent when you press **Send**, and printing only starts when you press it in Bambu Studio.
 
 ## Found something broken?

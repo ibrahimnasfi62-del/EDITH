@@ -4,7 +4,7 @@ The phrases are examples. With Claude as the AI you can say it your own way.
 
 **◆** needs Claude. **●** needs an account you connect first. Everything else also works with the free AI or with no AI at all.
 
-[Using the bar](#using-the-bar) · [Asking](#asking) · [Every day](#every-day) · [Projects](#projects-and-staying-on-track) · [School](#school-and-learning) ·
+[Using the bar](#using-the-bar) · [Asking](#asking) · [Every day](#every-day) · [Projects](#projects-and-staying-on-track) · [Learning](#learning) ·
 [Email and apps](#email-calendar-and-apps) · [Files and laptop](#files-and-your-laptop) · [Writing](#writing) · [Music](#music) ·
 [Making things](#robot-electronics-and-making) · [3D and printing](#3d-and-printing) · [Looking things up](#looking-things-up) · [Settings](#settings-by-voice) · [Control app](#the-control-app)
 
@@ -57,7 +57,7 @@ The phrases are examples. With Claude as the AI you can say it your own way.
 | "Organize this: the robot arm is due Friday, I need to order bolts and print the grip" ◆ | Sorts what you say into projects with dates, and you approve them |
 | "Show my projects" | Notes, next steps and files for each project |
 
-## School and learning
+## Learning
 
 | Say | What happens |
 | --- | --- |
@@ -65,10 +65,9 @@ The phrases are examples. With Claude as the AI you can say it your own way.
 | "Show my boards" | Whiteboards you saved |
 | "Quiz me on gear ratios" ◆ | Questions one at a time, with why after each. Also "quiz me on this file" |
 | "Compare PLA and PETG" ◆ | Two things side by side on a big screen |
-| "Start recording" | Writes down a lesson or meeting, then makes notes. "Stop recording" |
+| "Start recording" | Writes down a meeting or talk, then makes notes. Ask people before you record them. "Stop recording" |
 | "Show my last recording" | Opens those notes again |
 | "What did you tell me about servos last month?" | Looks through your old chats |
-| "Look at my classroom" ◆ | Reads what is due off the Google Classroom page you have open |
 
 ## Email, calendar and apps
 
