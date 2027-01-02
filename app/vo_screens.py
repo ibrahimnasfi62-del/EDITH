@@ -562,9 +562,8 @@ def _files_like(words, n=6):
 class Projects(Screen):
     kind = "projects"
 
-    def __init__(self, question, pid=None, said="", dump="", picture=""):
+    def __init__(self, question, pid=None, said="", dump=""):
         super().__init__(question, "Projects")
-        self.picture, self.classroom = picture, bool(picture)                   # a picture of your Classroom page, to be read
         self.pid, self.undo, self.found, self.said = pid, None, None, said
         self.plan, self.dump, self.folders, self.ticked = None, dump, [], set()
         self.refresh()
@@ -573,9 +572,7 @@ class Projects(Screen):
         import vo_plan
         if self.said:
             self.step(self.said)
-        if self.picture:
-            self._look()
-        elif self.dump:
+        if self.dump:
             self._sort(self.dump)
         elif not self.pid:
             self.folders = vo_plan.found_folders()           # a look through your folders takes a moment: the screen is already up
@@ -601,35 +598,6 @@ class Projects(Screen):
         else:
             self.step("I couldn't sort that out. Tell me again, one project at a time.")
 
-    def _look(self):
-        """What is due on the page in the picture, shown for you to look at. The picture is deleted at once."""
-        import vo_bench
-        import vo_classroom
-        found, said = None, "That doesn't look like Classroom. Say open my classroom, then ask me again."
-        try:
-            found = vo_classroom.read(self.picture)
-        except Exception as exc:
-            self.error = "classroom: %s" % type(exc).__name__
-            said = "I couldn't read the page just now. Try again."
-        finally:
-            try:
-                os.remove(self.picture)
-            except OSError:
-                pass
-            self.picture = ""
-        if found is not None:
-            have = {i["text"].lower() for i in vo_bench.load_todo()}
-            new = [t for t in found["todos"] if t["text"].lower() not in have]
-            if new:
-                self.plan = {"projects": [], "todos": new}
-                said = "I found %s to hand in. Say add them, or press Add these." % _count(len(new), "thing")
-            elif found["todos"]:
-                said = "Nothing new there. You already have all of it."
-            else:
-                said = "I didn't see anything due there. Open the sections you want me to see, then ask again."
-        self.refresh()
-        self.step(said)
-
     def one(self, ps):
         return next((p for p in ps if p["id"] == self.pid), None)
 
@@ -638,11 +606,11 @@ class Projects(Screen):
         import vo_viewer
         ps = load_projects()
         p = self.one(ps)
-        if self.picture or self.dump or self.plan:
-            self.title = "From Classroom" if self.classroom else "Sorting it out"
+        if self.dump or self.plan:
+            self.title = "Sorting it out"
             tag = lambda x: dict(x, when=vo_plan.label(x.get("due")))
             plan = self.plan and {"projects": [dict(tag(p), steps=[tag(s) for s in p["steps"]]) for p in self.plan["projects"]], "todos": [tag(t) for t in self.plan["todos"]]}
-            data = {"view": "plan", "plan": plan, "note": "Reading your Classroom list." if self.picture else ""}
+            data = {"view": "plan", "plan": plan, "note": ""}
         elif not p:
             self.pid, self.title = None, "Projects"
             row = lambda p: {"id": p["id"], "name": p["name"], "next": next((s["text"] for s in p["next"] if not s["done"]), ""), "left": sum(1 for s in p["next"] if not s["done"]),

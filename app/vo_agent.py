@@ -1737,9 +1737,6 @@ def _ask_inner(question):
         post = discord_trigger(question)
         if post is not None:
             return t_discord(post)
-        import vo_classroom
-        if vo_classroom.wants(question):                      # you sign in there yourself; see vo_classroom
-            return vo_classroom.card()
         app = vo_connect.wants(question)                      # "connect my Gmail": the control app opens on that box
         if app is not None:
             name = vo_connect.APPS[app]["name"] if app else ""

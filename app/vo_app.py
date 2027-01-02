@@ -1395,8 +1395,7 @@ class Controller:
         import vo_claude
         import vo_pcb
         import vo_viewer
-        import vo_classroom
-        if vo_pcb.wants(q) or vo_classroom.wants(q):             # "draw me a PCB" is a board to make, not something to explain
+        if vo_pcb.wants(q):             # "draw me a PCB" is a board to make, not something to explain
             return False
         before = vo_viewer.BOARD[0] if vo_viewer.is_open() else None
         before = before if before and before.__class__ is vo_board.Board and before.now >= 0 and vo_board.follows(q, before) else None
@@ -1456,21 +1455,6 @@ class Controller:
         import vo_viewer
         t0, here = time.monotonic(), vo_viewer.BOARD[0] if vo_viewer.is_open() else None
         ai = vo_claude.available() and not vo_web.local_only()
-        import vo_classroom
-        asked = vo_classroom.wants(q)
-        if asked:                                            # a picture of your Classroom, taken before anything covers it
-            shot = vo_classroom.picture(getattr(self, "target_hwnd", None)) if asked == "look" and ai else None
-            if not shot:
-                return False                                 # no browser in front: the page is opened instead
-            self._seen.add(rid)
-            screen = vo_screens.Projects(q, picture=shot)
-            screen.tell = vo_viewer.tell
-            if not self._show_screen(screen):
-                os.remove(shot)
-                self.events.put(("message", "I couldn't open the big screen."))
-                return True
-            self._tell_board(screen, q, app, rid, t0)
-            return True
         if ai and isinstance(here, (vo_screens.Compare, vo_screens.Recap)) and here.steps and here.follows(q):
             self.log("%s: answering there" % here.kind)
             return self._answer_there(here, q, app, rid, t0)

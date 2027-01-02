@@ -27,7 +27,6 @@ GROUPS = [
                               ("show my projects", "Notes, next steps and files for each project", "screen"),
                               ("organize this: the robot arm is due Friday, I need to order bolts and print the grip", "Sorts what you say into projects with dates", "screen"),
                               ("am I on track?", "What is late, due today and coming up", "screen"),
-                              ("look at my classroom", "Reads what's due off the Classroom page you have open", None),
                               ("show my boards", "Whiteboards you saved", "screen"),
                               ("find my file about motor torque", "When you can't remember its name", None)]),
     ("Your laptop", [("open Spotify", "Apps, websites and files", None),
