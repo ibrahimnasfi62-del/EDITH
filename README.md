@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="#new">New</a> &nbsp;·&nbsp; <a href="#ask">Ask</a> &nbsp;·&nbsp; <a href="#every-day">Every day</a> &nbsp;·&nbsp; <a href="#your-files">Your files</a> &nbsp;·&nbsp;
+  <a href="#new">New</a> &nbsp;·&nbsp; <a href="FEATURES.md">All commands</a> &nbsp;·&nbsp; <a href="#ask">Ask</a> &nbsp;·&nbsp; <a href="#every-day">Every day</a> &nbsp;·&nbsp; <a href="#your-files">Your files</a> &nbsp;·&nbsp;
   <a href="#3d-and-making-things">3D and making</a> &nbsp;·&nbsp; <a href="#install">Install</a> &nbsp;·&nbsp; <a href="#privacy">Privacy</a>
 </p>
 
@@ -16,21 +16,25 @@ An early personal project, shared so you can try it. The names and places in the
 
 ## New
 
-| Say | What happens |
+<p align="center"><img src="media/music.webp" alt="The record player on the bar" width="640"><br>
+<b>Music.</b> Say "play" and a song. It is free from YouTube, on a record player on the bar, with your own song list and suggestions.</p>
+
+<p align="center"><img src="media/tracking.webp" alt="The projects screen" width="800"><br>
+<b>"Am I on track?"</b> Your projects, what is late and what is due next. Say "organize this" and everything on your mind to sort it into projects.</p>
+
+<table>
+<tr><td width="50%" valign="top"><img src="media/part.webp" alt="What is this component?"><br><b>What is this component?</b><br>With EasyEDA in front: the selected part, its JLCPCB number and its drawing.</td><td width="50%" valign="top"><img src="media/pcb.webp" alt="Design a PCB"><br><b>Design a PCB</b><br>A simple two-layer board with the files a factory takes. Check it before ordering.</td></tr>
+<tr><td width="50%" valign="top"><img src="media/robot.webp" alt="Robot calculator"><br><b>Robot calculator</b><br>Drive speed, arm torque and elevator lift, with sliders.</td><td width="50%" valign="top"><img src="media/quiz.webp" alt="Quiz me"><br><b>Quiz me</b><br>Questions one at a time, with why after each.</td></tr>
+</table>
+
+| Also say | What happens |
 | --- | --- |
-| "Am I on track?" | Your projects, what is late and what is due next. Once a day it tells you what is due |
-| "Organize this", then everything on your mind | It sorts it into projects and to-dos, and you approve them |
-| "Play" and a song | Free from YouTube, on a record player on the bar, with your own song list |
-| "What is this component?" | With EasyEDA in front: what the selected part is, and its JLCPCB number |
-| "Design a PCB with an LED and a button" | A simple two-layer board with the files a board factory takes. Check it before ordering |
-| "Open the robot calculator" | Drive speed, arm torque and elevator lift |
-| "Quiz me on gear ratios" | Questions one at a time, with why after each |
 | "Look at my classroom" | Reads what is due off the Google Classroom page you have open |
 | "What did you tell me about servos last month?" | Looks through your old chats |
 | "Connect my Gmail" | Gmail and Drive can also be read through the connectors on your Claude account |
 | "What can you do?" | The list of features |
 
-Most of these need Claude.
+Most of the new things need Claude. **[See every command and feature](FEATURES.md)**.
 
 ## Ask
 
